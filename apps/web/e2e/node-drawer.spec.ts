@@ -1,9 +1,10 @@
 // Node detail drawer (CR-001 Phase C2): URL-driven, over any view.
 import { expect, test, type Page } from "@playwright/test";
-import { fakeNode, socketSubscribed } from "./control.js";
-import { DASHBOARD_PORT } from "./ports.js";
+import { controlClient, fakeNode, socketSubscribed } from "./control.js";
+import { DASHBOARD_CONTROL_PORT, DASHBOARD_PORT } from "./ports.js";
 
 const DASH = `http://127.0.0.1:${DASHBOARD_PORT}`;
+const dashboardNode = controlClient(DASHBOARD_CONTROL_PORT);
 const narrow = (page: Page) => (page.viewportSize()?.width ?? 0) < 768;
 const drawer = (page: Page) => page.locator("[data-mt=node-drawer]");
 
@@ -149,4 +150,26 @@ test("Request telemetry: confirm, one request over the mesh, and the answer arri
     .getByRole("button", { name: "Send request" })
     .click();
   await expect(page.locator("[data-mt=toaster]")).toContainText("try again in");
+});
+
+test("Request telemetry: a node's position", async ({ page }, info) => {
+  // The dashboard scenario's nodes have positions. One node per project, as above.
+  const [num, id, name] =
+    info.project.name === "desktop"
+      ? [0x5e6f7081, "!5e6f7081", "Garage Station"]
+      : [0x0badcafe, "!0badcafe", "Ridge Repeater"];
+  const subscribed = socketSubscribed(page);
+  await page.goto(`${DASH}/nodes?node=${id}`);
+  await subscribed;
+  const dialog = page.getByRole("dialog", { name });
+  await dialog.getByRole("button", { name: "Request telemetry" }).click();
+  const confirm = page.getByRole("dialog", { name: /^Request telemetry from/ });
+  await confirm.getByLabel("What to ask for").selectOption("position");
+  await expect(confirm).toContainText("only if it shares its location");
+  await confirm.getByRole("button", { name: "Send request" }).click();
+  await expect(page.locator("[data-mt=toaster]")).toContainText("sent its position.", {
+    timeout: 10_000,
+  });
+  const audit = await dashboardNode.inbound();
+  expect(audit.transmits.filter((t) => t.to === num && t.portnum === 3)).toHaveLength(1);
 });

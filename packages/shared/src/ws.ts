@@ -12,7 +12,7 @@ import {
   Message,
   MessageStatus,
   NodePosition,
-  TelemetryKind,
+  RequestKind,
   TelemetryReport,
   Uint32,
 } from "./domain.js";
@@ -148,12 +148,12 @@ export const ConversationUpdatedMessage = z.object({
   deletedBefore: z.number().int().nonnegative(),
 });
 
-/** A telemetry request to a node (CR-001 C4): sent, answered, or no answer in 60 s. */
+/** A telemetry or position request to a node (CR-001 C4): sent, answered, or no answer in 60 s. */
 export const TelemetryRequestMessage = z.object({
   type: z.literal("telemetry.request"),
   connectionId: ConnectionId,
   nodeNum: Uint32,
-  kind: TelemetryKind,
+  kind: RequestKind,
   state: z.enum(["sent", "received", "timeout"]),
 });
 

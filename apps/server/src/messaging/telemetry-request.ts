@@ -1,5 +1,5 @@
-import { Portnums, Telemetry, create, toBinary } from "@meshterm/protocol";
-import type { TelemetryKind } from "@meshterm/shared";
+import { Mesh, Portnums, Telemetry, create, toBinary } from "@meshterm/protocol";
+import type { RequestKind, TelemetryKind } from "@meshterm/shared";
 import type { Clock, Random } from "../clock.js";
 import type { NodeConnection } from "../connection/node-connection.js";
 import type { Db } from "../db/database.js";
@@ -35,39 +35,72 @@ export interface TelemetryRequesterDeps {
   logger?: Logger;
 }
 
+/** The packet that asks for `kind`. */
+function requestData(
+  kind: RequestKind,
+  now: number,
+): { portnum: Portnums.PortNum; payload: Uint8Array } {
+  if (kind === "position") {
+    // A position request is itself a position report. An empty one would make the node
+    // store 0,0 as our location; firmware takes one with only a time as "time only" and
+    // keeps what it had. Our own location isn't sent.
+    const position = create(Mesh.PositionSchema, { time: Math.floor(now / 1000) });
+    return {
+      portnum: Portnums.PortNum.POSITION_APP,
+      payload: toBinary(Mesh.PositionSchema, position),
+    };
+  }
+  const telemetry = create(Telemetry.TelemetrySchema, {
+    variant: { case: VARIANTS[kind], value: {} } as never,
+  });
+  return {
+    portnum: Portnums.PortNum.TELEMETRY_APP,
+    payload: toBinary(Telemetry.TelemetrySchema, telemetry),
+  };
+}
+
 interface Pending {
-  kind: TelemetryKind;
+  kind: RequestKind;
   sentAt: number;
   cancel: () => void;
 }
 
 /**
- * "Request telemetry" (CR-001 C4): asks one node for a report of one kind. This
+ * "Request telemetry" (CR-001 C4): asks one node for a report of one kind, or its position. This
  * transmits on the mesh, so it's only ever sent on an admin's request, at most once per
  * node per 5 minutes, and not to nodes more than 3 hops away. The answer arrives as an
- * ordinary telemetry packet; `telemetry.request` tells browsers sent / received / timeout.
+ * ordinary telemetry or position packet; `telemetry.request` tells browsers sent / received / timeout.
  */
 export class TelemetryRequester {
   /** `connectionId:num` → when it was last asked. */
   private readonly lastAsked = new Map<string, number>();
   private readonly pending = new Map<string, Pending>();
-  private readonly off: () => void;
+  private readonly offs: (() => void)[];
   private readonly logger: Logger;
 
   constructor(private readonly deps: TelemetryRequesterDeps) {
     this.logger = deps.logger ?? silentLogger;
-    this.off = deps.hub.subscribe("telemetry.new", ({ telemetry }) => {
-      const key = `${telemetry.connectionId}:${telemetry.nodeNum}`;
-      const p = this.pending.get(key);
-      if (!p || p.kind !== telemetry.kind) return;
-      p.cancel();
-      this.pending.delete(key);
-      this.publish(telemetry.connectionId, telemetry.nodeNum, p.kind, "received");
-    });
+    this.offs = [
+      deps.hub.subscribe("telemetry.new", ({ telemetry }) => {
+        this.answered(telemetry.connectionId, telemetry.nodeNum, telemetry.kind);
+      }),
+      deps.hub.subscribe("position.new", ({ position }) => {
+        this.answered(position.connectionId, position.nodeNum, "position");
+      }),
+    ];
+  }
+
+  private answered(connectionId: number, nodeNum: number, kind: RequestKind): void {
+    const key = `${connectionId}:${nodeNum}`;
+    const p = this.pending.get(key);
+    if (p?.kind !== kind) return;
+    p.cancel();
+    this.pending.delete(key);
+    this.publish(connectionId, nodeNum, kind, "received");
   }
 
   close(): void {
-    this.off();
+    for (const off of this.offs) off();
     for (const p of this.pending.values()) p.cancel();
     this.pending.clear();
   }
@@ -79,7 +112,7 @@ export class TelemetryRequester {
   request(
     connectionId: number,
     num: number,
-    kind: TelemetryKind,
+    kind: RequestKind,
   ): { sentAt: number; timeoutMs: number } {
     const { db, connections, clock } = this.deps;
     if (!getConnection(db, connectionId)) {
@@ -116,12 +149,6 @@ export class TelemetryRequester {
       );
     }
 
-    const payload = toBinary(
-      Telemetry.TelemetrySchema,
-      create(Telemetry.TelemetrySchema, {
-        variant: { case: VARIANTS[kind], value: {} } as never,
-      }),
-    );
     conn.send({
       payloadVariant: {
         case: "packet",
@@ -133,7 +160,7 @@ export class TelemetryRequester {
           hopLimit: getHopLimit(db, connectionId) ?? DEFAULT_HOP_LIMIT,
           payloadVariant: {
             case: "decoded",
-            value: { portnum: Portnums.PortNum.TELEMETRY_APP, payload, wantResponse: true },
+            value: { ...requestData(kind, now), wantResponse: true },
           },
         },
       },
@@ -154,7 +181,7 @@ export class TelemetryRequester {
   private publish(
     connectionId: number,
     nodeNum: number,
-    kind: TelemetryKind,
+    kind: RequestKind,
     state: "sent" | "received" | "timeout",
   ): void {
     this.deps.hub.publish("telemetry.request", { connectionId, nodeNum, kind, state });

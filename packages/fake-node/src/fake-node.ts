@@ -98,7 +98,7 @@ export class FakeNode {
   private ackMode: AckMode = "ack";
   private nakReason: Mesh.Routing_Error = Mesh.Routing_Error.MAX_RETRANSMIT;
   private ackDelayMs = 0;
-  /** Answer telemetry requests from known nodes (CR-001 C4); off to test the timeout. */
+  /** Answer telemetry and position requests from known nodes (CR-001 C4); off to test the timeout. */
   private telemetryResponses = true;
   private configCompleteMode: ConfigCompleteMode = "echo";
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
@@ -303,7 +303,7 @@ export class FakeNode {
    * How to answer outgoing text messages from now on; `delayMs` postpones the answer
    * and `nakReason` (a `Routing.Error` name) is the error a NAK carries.
    */
-  /** Whether nodes answer telemetry requests (they do by default). */
+  /** Whether nodes answer telemetry and position requests (they do by default). */
   setTelemetryResponses(enabled: boolean): void {
     this.telemetryResponses = enabled;
   }
@@ -381,6 +381,16 @@ export class FakeNode {
     if (!variant) return;
     this.later(300, () => {
       this.injectTelemetry(to, { variant });
+    });
+  }
+
+  /** A node asked for its position reports the one it has; without one it stays silent. */
+  private answerPositionRequest(to: number): void {
+    if (!this.telemetryResponses || to === this.myNodeNum) return;
+    const position = this.nodeDb.get(to)?.info.position;
+    if (!position) return;
+    this.later(300, () => {
+      this.injectPosition(to, { ...position, time: this.nowSeconds() });
     });
   }
 
@@ -533,6 +543,10 @@ export class FakeNode {
     }
     if (data?.portnum === Portnums.PortNum.TELEMETRY_APP && data.wantResponse) {
       this.answerTelemetryRequest(packet.to, data.payload);
+      return;
+    }
+    if (data?.portnum === Portnums.PortNum.POSITION_APP && data.wantResponse) {
+      this.answerPositionRequest(packet.to);
       return;
     }
     if (data?.portnum !== Portnums.PortNum.TEXT_MESSAGE_APP || this.ackMode === "silent") return;

@@ -428,6 +428,46 @@ describe("Request telemetry (CR-001 C4)", () => {
     );
   });
 
+  it("asks for a position, and says so when none comes", async () => {
+    const bodies: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) => {
+        if (init?.method === "POST") bodies.push(JSON.parse(init.body as string));
+        return Promise.resolve(
+          new Response(JSON.stringify({ sentAt: NOW, timeoutMs: 60_000 }), { status: 202 }),
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    const { dialog, queryClient } = await open(RIDGE, (d) => ({ ...d, hopsAway: 1 }));
+    await user.click(within(dialog).getByRole("button", { name: "Request telemetry" }));
+    const confirm = await screen.findByRole("dialog", { name: /Request telemetry from/ });
+    expect(confirm).not.toHaveTextContent("shares its location");
+    await user.selectOptions(within(confirm).getByLabelText("What to ask for"), "position");
+    expect(confirm).toHaveTextContent("only if it shares its location");
+    await user.click(within(confirm).getByRole("button", { name: "Send request" }));
+    await waitFor(() => {
+      expect(bodies).toEqual([{ kind: "position" }]);
+    });
+    const { applyServerMessage } = await import("../data/apply.js");
+    act(() => {
+      applyServerMessage(queryClient, {
+        type: "telemetry.request",
+        connectionId: 1,
+        nodeNum: RIDGE,
+        kind: "position",
+        state: "timeout",
+      });
+    });
+    expect(useUiStore.getState().toasts.map((t) => t.text)).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/for its position\.$/),
+        expect.stringMatching(/^No position from .* after 60 s\.$/),
+      ]),
+    );
+  });
+
   it("isn't offered for our own node, far nodes, or viewers", async () => {
     let { dialog } = await open(RIDGE, (d) => ({ ...d, hopsAway: 4 }));
     expect(within(dialog).queryByRole("button", { name: "Request telemetry" })).toBeNull();

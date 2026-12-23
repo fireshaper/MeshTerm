@@ -149,6 +149,11 @@ export const TELEMETRY_KINDS = ["device", "environment", "power", "air_quality"]
 export const TelemetryKind = z.enum(TELEMETRY_KINDS);
 export type TelemetryKind = z.infer<typeof TelemetryKind>;
 
+/** What a node can be asked for: a telemetry report of one kind, or its position. */
+export const REQUEST_KINDS = [...TELEMETRY_KINDS, "position"] as const;
+export const RequestKind = z.enum(REQUEST_KINDS);
+export type RequestKind = z.infer<typeof RequestKind>;
+
 const TelemetryBase = {
   connectionId: ConnectionId,
   nodeNum: Uint32,

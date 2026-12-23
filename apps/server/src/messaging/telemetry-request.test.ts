@@ -5,7 +5,11 @@ import { openTestDatabase } from "../db/test-db.js";
 import { setMyNodeNum, upsertNode } from "../db/repositories.js";
 import { Hub } from "../events/events.js";
 import { fixtures } from "@meshterm/shared";
-import { RESPONSE_TIMEOUT_MS, TelemetryRequester } from "./telemetry-request.js";
+import {
+  REQUEST_INTERVAL_MS,
+  RESPONSE_TIMEOUT_MS,
+  TelemetryRequester,
+} from "./telemetry-request.js";
 
 describe("TelemetryRequester", () => {
   it("reports a timeout when no answer comes, and ignores answers of another kind", () => {
@@ -35,6 +39,28 @@ describe("TelemetryRequester", () => {
     clock.advance(RESPONSE_TIMEOUT_MS);
     expect(states).toEqual(["sent", "timeout"]);
     expect(sent).toHaveLength(1);
+
+    // A position isn't an answer to a telemetry request, nor telemetry to a position one.
+    clock.advance(REQUEST_INTERVAL_MS);
+    states.length = 0;
+    r.request(1, 2, "position");
+    hub.publish("telemetry.new", {
+      telemetry: { connectionId: 1, nodeNum: 2, time: 0, kind: "power", metrics: {} },
+    });
+    expect(states).toEqual(["sent"]);
+    hub.publish("position.new", {
+      position: {
+        connectionId: 1,
+        nodeNum: 2,
+        lat: 47,
+        lon: -122,
+        altitude: null,
+        precisionBits: null,
+        time: 0,
+      },
+    });
+    clock.advance(RESPONSE_TIMEOUT_MS);
+    expect(states).toEqual(["sent", "received"]);
     r.close();
     handle.close();
   });

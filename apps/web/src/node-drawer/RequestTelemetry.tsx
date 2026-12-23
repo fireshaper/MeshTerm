@@ -1,4 +1,9 @@
-import { TELEMETRY_KINDS, type ServerMessageOf, type TelemetryKind } from "@meshterm/shared";
+import {
+  REQUEST_KINDS,
+  type RequestKind,
+  type ServerMessageOf,
+  type TelemetryKind,
+} from "@meshterm/shared";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Activity, X } from "lucide-react";
 import { useState } from "react";
@@ -12,12 +17,17 @@ const ICON = { "aria-hidden": true, focusable: false } as const;
 /** Nodes further away aren't offered the button (CR-001 §7.5). */
 export const MAX_HOPS = 3;
 
-export const KIND_LABELS: Record<TelemetryKind, string> = {
+export const KIND_LABELS: Record<RequestKind, string> = {
   device: "Device (battery, channel use)",
   environment: "Environment (temperature, humidity…)",
   power: "Power (voltages, currents)",
   air_quality: "Air quality",
+  position: "Position (location)",
 };
+
+/** "environment telemetry", "position". */
+const what = (kind: RequestKind): string =>
+  kind === "position" ? "position" : `${kind.replace("_", " ")} telemetry`;
 
 /** Requests this browser made and is waiting on: `connectionId:num:kind` → short name. */
 const waiting = new Map<string, string>();
@@ -31,16 +41,15 @@ export function handleTelemetryRequest(
   if (name === undefined || m.state === "sent") return;
   waiting.delete(key);
   const toast = useUiStore.getState().toast;
-  if (m.state === "received")
-    toast(`${name} sent its ${m.kind.replace("_", " ")} telemetry.`, "success");
-  else toast(`No ${m.kind.replace("_", " ")} telemetry from ${name} after 60 s.`, "error");
+  if (m.state === "received") toast(`${name} sent its ${what(m.kind)}.`, "success");
+  else toast(`No ${what(m.kind)} from ${name} after 60 s.`, "error");
 }
 
 export function canRequestTelemetry(node: { isSelf: boolean; hopsAway: number | null }): boolean {
   return !node.isSelf && (node.hopsAway === null || node.hopsAway <= MAX_HOPS);
 }
 
-/** "Request telemetry": asks the node for a report, after a confirmation (it transmits). */
+/** "Request telemetry": asks the node for a report or its position, after a confirmation (it transmits). */
 export function RequestTelemetry({
   num,
   shortName,
@@ -55,7 +64,7 @@ export function RequestTelemetry({
   const connectionId = useLiveStore((s) => s.connectionId);
   const toast = useUiStore((s) => s.toast);
   const [open, setOpen] = useState(false);
-  const [kind, setKind] = useState<TelemetryKind>(kinds[0] ?? "device");
+  const [kind, setKind] = useState<RequestKind>(kinds[0] ?? "device");
   const [busy, setBusy] = useState(false);
   if (!admin || connectionId === null) return null;
 
@@ -65,7 +74,7 @@ export function RequestTelemetry({
     try {
       await api.requestTelemetry(connectionId, num, kind);
       waiting.set(`${connectionId}:${num}:${kind}`, shortName);
-      toast(`Asked ${shortName} for its ${kind.replace("_", " ")} telemetry.`, "success");
+      toast(`Asked ${shortName} for its ${what(kind)}.`, "success");
       setOpen(false);
     } catch (err) {
       toast(err instanceof ApiError ? err.message : "Couldn't reach MeshTerm. Try again.", "error");
@@ -107,16 +116,22 @@ export function RequestTelemetry({
               <select
                 value={kind}
                 onChange={(e) => {
-                  setKind(e.target.value as TelemetryKind);
+                  setKind(e.target.value as RequestKind);
                 }}
               >
-                {TELEMETRY_KINDS.map((k) => (
+                {REQUEST_KINDS.map((k) => (
                   <option key={k} value={k}>
                     {KIND_LABELS[k]}
                   </option>
                 ))}
               </select>
             </label>
+            {kind === "position" && (
+              <p data-mt="review-note">
+                The node answers only if it shares its location with you, and at most once every 3
+                minutes. Your own location isn&apos;t sent.
+              </p>
+            )}
           </div>
           <footer data-mt="review-actions">
             <Dialog.Close asChild>

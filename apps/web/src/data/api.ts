@@ -32,6 +32,7 @@ import type {
   NodeHistory,
   SeriesDTO,
   SignalDTO,
+  RequestKind,
   TelemetryKind,
   TopologyDTO,
   TrafficDTO,
@@ -184,7 +185,7 @@ export const api = {
   telemetryCsvUrl: (connectionId: number, num: number, from: number, to: number) =>
     `/api/connections/${connectionId}/nodes/${num}/telemetry.csv?from=${from}&to=${to}`,
 
-  requestTelemetry: (connectionId: number, num: number, kind: TelemetryKind) =>
+  requestTelemetry: (connectionId: number, num: number, kind: RequestKind) =>
     request<{ sentAt: number; timeoutMs: number }>(
       `/api/connections/${connectionId}/nodes/${num}/request-telemetry`,
       { method: "POST", body: JSON.stringify({ kind }) },

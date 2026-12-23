@@ -810,6 +810,13 @@ A read through the whole project; every bug below was traced in the code and fix
 
 - The Retro device screens at 390 px (settings, channels) failed on any date or hour with two digits: "Config read" then wraps, and the test scrolled to another place before masking it. The visual tests now replace that text before they interact with the page. The baselines were right and didn't change.
 
+### Request a node's position (done 2026-12-23)
+
+- The user asked for it. "Request telemetry" in the node drawer has a new choice, "Position (location)", with the same rules as the other kinds: admins only, up to 3 hops, one request per node per 5 minutes (shared by all kinds), 60 s to answer, audit log.
+- The request is a `POSITION_APP` packet with `want_response` and only a time. Our own location isn't sent, and the node keeps the position it had for us (checked in the firmware source; an empty packet would store 0,0).
+- The answer is stored as an ordinary position, so the drawer and map update. A node that doesn't share its position on the channel, or answered someone less than 3 minutes ago, doesn't send one: the toast says none came.
+- FakeNode answers position requests from nodes that have one.
+
 ## Open items
 
 - The user will confirm their node's firmware version and whether LAN smoke tests are possible.
