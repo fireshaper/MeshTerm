@@ -8,6 +8,7 @@ import {
 } from "@meshterm/shared";
 import type {
   ActivityPage,
+  ApplyStatusDTO,
   ConversationsDTO,
   DashboardDTO,
   MapNodesDTO,
@@ -17,6 +18,7 @@ import type {
 import { applyNodeToMap, applyPositionToMap, applyTelemetryToMap } from "../map/map-data.js";
 import { applyReportToSeries } from "../node-drawer/charts/series-data.js";
 import type { QueryClient } from "@tanstack/react-query";
+import { ApiError, api } from "./api.js";
 import {
   applyConnectionState,
   applyMessage,
@@ -104,14 +106,54 @@ export function applySnapshot(qc: QueryClient, snapshot: ServerMessageOf<"snapsh
       queryKeys.mapNodes(connectionId),
       queryKeys.conversations(connectionId),
       queryKeys.allNodeDetails(connectionId),
+      queryKeys.deviceConfig(connectionId),
+      queryKeys.notificationPrefs,
+      queryKeys.themes,
     ]) {
       void qc.invalidateQueries({ queryKey }, { cancelRefetch: false });
     }
+    void refreshApplyStatus(qc, connectionId);
   }
   seenSnapshot.add(qc);
 }
 
 const seenSnapshot = new WeakSet<QueryClient>();
+
+/** An apply that was running when the socket dropped may have finished unseen. */
+async function refreshApplyStatus(qc: QueryClient, connectionId: number): Promise<void> {
+  const key = queryKeys.configApply(connectionId);
+  const running = () => {
+    const status = qc.getQueryData<ApplyStatusDTO | null>(key);
+    return status && status.finishedAt === null ? status : null;
+  };
+  const before = running();
+  if (!before) return;
+  let status: ApplyStatusDTO | null;
+  try {
+    status = await api.applyStatus(connectionId, before.applyId);
+  } catch (err) {
+    // The server restarted and no longer knows it; other errors: the next snapshot retries.
+    if (!(err instanceof ApiError && err.status === 404)) return;
+    status = null;
+  }
+  // Unless an event was faster.
+  if (running()?.applyId === before.applyId) qc.setQueryData(key, status);
+}
+
+/** Which node is ours isn't known until its first handshake, after the first snapshot. */
+async function learnMyNode(qc: QueryClient, connectionId: number): Promise<void> {
+  try {
+    const connections = await api.connections();
+    qc.setQueryData(queryKeys.connections, connections);
+    const num = connections.find((c) => c.id === connectionId)?.myNodeNum ?? null;
+    if (num === null || useLiveStore.getState().connectionId !== connectionId) return;
+    useLiveStore.getState().setMyNodeNum(num);
+    void qc.invalidateQueries({ queryKey: queryKeys.dashboard(connectionId) });
+    void qc.invalidateQueries({ queryKey: queryKeys.mapNodes(connectionId) });
+  } catch {
+    // The next connect or snapshot tries again.
+  }
+}
 
 /** Feed events kept in the cache; older ones are reloaded on demand. */
 export const ACTIVITY_CACHE_LIMIT = 200;
@@ -191,9 +233,16 @@ export function applyServerMessage(
       patchDashboard(qc, m.connectionId, (d) => applyMessage(d, m));
       const nodes = qc.getQueryData<MeshNode[]>(queryKeys.nodes(m.connectionId)) ?? [];
       const ignored = new Set(nodes.filter((n) => n.isIgnored).map((n) => n.num));
-      qc.setQueryData<ConversationsDTO>(queryKeys.conversations(m.connectionId), (d) =>
-        d ? applyMessageToConversations(d, m, ignored, message.notify) : d,
-      );
+      const list = qc.getQueryData<ConversationsDTO>(queryKeys.conversations(m.connectionId));
+      if (list) {
+        qc.setQueryData<ConversationsDTO>(
+          queryKeys.conversations(m.connectionId),
+          applyMessageToConversations(list, m, ignored, message.notify),
+        );
+        // A peer without a row may still have a state (muted, then deleted): ask for it.
+        if (m.peer !== null && !list.dms.some((d) => d.peer === m.peer))
+          void qc.invalidateQueries({ queryKey: queryKeys.conversations(m.connectionId) });
+      }
       handleMessageNew(qc, m, message.notify);
       return;
     }
@@ -275,7 +324,11 @@ export function applyServerMessage(
 
     case "connection.state": {
       const store = useLiveStore.getState();
-      if (store.connectionId === message.connectionId) store.setNodeState(message.state);
+      if (store.connectionId === message.connectionId) {
+        store.setNodeState(message.state);
+        if (message.state === "connected" && store.myNodeNum === null)
+          void learnMyNode(qc, message.connectionId);
+      }
       patchDashboard(qc, message.connectionId, (d) => applyConnectionState(d, message.state, now));
       return;
     }
@@ -313,6 +366,9 @@ export function applyServerMessage(
     case "config.updated": {
       // The editor re-reads; pending edits whose base changed become conflicts.
       void qc.invalidateQueries({ queryKey: queryKeys.deviceConfig(message.connectionId) });
+      // Channel names and roles show in the conversation list too.
+      void qc.invalidateQueries({ queryKey: queryKeys.channels(message.connectionId) });
+      void qc.invalidateQueries({ queryKey: queryKeys.conversations(message.connectionId) });
       return;
     }
 

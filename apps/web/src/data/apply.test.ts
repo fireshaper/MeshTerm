@@ -1,6 +1,6 @@
 import { fixtures, type Message, type ServerMessageOf } from "@meshterm/shared";
 import { QueryClient } from "@tanstack/react-query";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyServerMessage, insertMessage } from "./apply.js";
 import { queryKeys, type ConversationData } from "./keys.js";
 import { resetLiveStore, useLiveStore } from "./store.js";
@@ -171,6 +171,61 @@ describe("applyServerMessage", () => {
       reason: null,
     });
     expect(useLiveStore.getState().nodeState).toBe("reconnecting");
+  });
+});
+
+describe("what a browser may have missed", () => {
+  const answer = (routes: Record<string, unknown>) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) =>
+        Promise.resolve(
+          url in routes
+            ? new Response(JSON.stringify(routes[url]))
+            : new Response(JSON.stringify({ error: "not_found", message: "no" }), { status: 404 }),
+        ),
+      ),
+    );
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  const running = { applyId: "a1", connectionId: 1, phase: "rebooting", finishedAt: null };
+
+  it("a reconnect asks how a running apply ended", async () => {
+    const done = { ...running, phase: "verified", finishedAt: 5 };
+    answer({ "/api/connections/1/config/apply/a1": done });
+    applyServerMessage(qc, snapshot());
+    qc.setQueryData(queryKeys.configApply(1), running);
+    applyServerMessage(qc, snapshot());
+    await vi.waitFor(() => {
+      expect(qc.getQueryData(queryKeys.configApply(1))).toEqual(done);
+    });
+  });
+
+  it("an apply the server no longer knows unlocks the settings", async () => {
+    answer({});
+    applyServerMessage(qc, snapshot());
+    qc.setQueryData(queryKeys.configApply(1), running);
+    applyServerMessage(qc, snapshot());
+    await vi.waitFor(() => {
+      expect(qc.getQueryData(queryKeys.configApply(1))).toBeNull();
+    });
+  });
+
+  it("learns which node is ours when the first handshake comes after the page", async () => {
+    answer({ "/api/connections": [{ id: 1, myNodeNum: ME }] });
+    applyServerMessage(qc, snapshot({ state: "connecting", myNodeNum: null }));
+    applyServerMessage(qc, {
+      type: "connection.state",
+      connectionId: 1,
+      state: "connected",
+      previous: "configuring",
+      reason: null,
+    });
+    await vi.waitFor(() => {
+      expect(useLiveStore.getState().myNodeNum).toBe(ME);
+    });
   });
 });
 

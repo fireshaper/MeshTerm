@@ -202,4 +202,12 @@ describe("unread", () => {
     // Ignored conversations never count toward the title.
     expect(document.title).toBe("MeshTerm");
   });
+
+  it("a draft stays out of the next conversation", async () => {
+    const user = userEvent.setup();
+    const { router } = await renderApp("/messages/dm/!0badcafe", seed());
+    await user.type(await screen.findByRole("textbox", { name: /message/i }), "for Ridge only");
+    await act(() => router.navigate({ to: "/messages/channel/$index", params: { index: "0" } }));
+    expect(await screen.findByRole("textbox", { name: /message/i })).toHaveValue("");
+  });
 });

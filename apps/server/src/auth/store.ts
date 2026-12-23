@@ -133,6 +133,16 @@ export function resolveSession(db: Db, value: string, now: number): SessionUser 
   };
 }
 
+/** Whether a session still exists and hasn't reached its absolute end (doesn't touch it). */
+export function sessionAlive(db: Db, tokenHash: string, now: number): boolean {
+  const row = db
+    .select({ expiresAt: sessions.expiresAt })
+    .from(sessions)
+    .where(eq(sessions.tokenHash, tokenHash))
+    .get();
+  return row !== undefined && row.expiresAt > now;
+}
+
 export function deleteSession(db: Db, tokenHash: string): void {
   db.delete(sessions).where(eq(sessions.tokenHash, tokenHash)).run();
 }

@@ -12,7 +12,7 @@ import {
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { auditRequest } from "../auth/plugin.js";
-import type { AdminClient, AdminVariant } from "../config/admin.js";
+import { AdminError, type AdminClient, type AdminVariant } from "../config/admin.js";
 import { applyAdminResponse, type ConfigApplier } from "../config/applier.js";
 import { listSnapshots, loadSnapshot } from "../config/snapshots.js";
 import { configSchema } from "../config/schema.js";
@@ -250,6 +250,9 @@ export function configRoutes(deps: ConfigRouteDeps): FastifyPluginAsyncZod {
           throw new HttpError(404, "not_found", "no config for this connection");
         if (applier.running(id))
           throw new HttpError(409, "apply_in_progress", "an apply is in progress");
+        const state = app.meshterm.connections.get(id)?.state;
+        if (state !== "connected")
+          throw new HttpError(409, "not_connected", `the node is ${state ?? "disabled"}`);
         let answered = 0;
         try {
           for (const { variant, expect } of refreshRequests()) {
@@ -257,8 +260,10 @@ export function configRoutes(deps: ConfigRouteDeps): FastifyPluginAsyncZod {
               applyAdminResponse(store, id, await admin.get(variant, expect));
               answered++;
             } catch (err) {
-              // Sections an older firmware doesn't know simply don't answer.
-              if (!(err instanceof Error && "code" in err && err.code === "timeout")) throw err;
+              if (!(err instanceof AdminError)) throw err;
+              if (err.code === "disconnected")
+                throw new HttpError(502, "node_unreachable", err.message);
+              // Sections an older firmware doesn't know don't answer, or are refused.
             }
           }
         } finally {

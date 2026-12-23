@@ -7,23 +7,10 @@ import { ConfigField } from "./ConfigField.js";
 import { useEditsStore } from "./edits.js";
 import { fieldProps, scalar, stage, type FieldContext } from "./field-props.js";
 import { PskField } from "./PskField.js";
-import { DEFAULT_PSK, precisionRadius } from "./registry.js";
+import { CHANNEL_LEAVES, channelEdits, DEFAULT_PSK, precisionRadius } from "./registry.js";
 
 const ICON = { "aria-hidden": true, focusable: false } as const;
 const SLOTS = [0, 1, 2, 3, 4, 5, 6, 7];
-
-/** Every field of a channel the editor knows: what moves when channels are reordered. */
-export const CHANNEL_LEAVES: Record<string, unknown> = {
-  role: "DISABLED",
-  "settings.name": "",
-  "settings.psk": "",
-  "settings.uplinkEnabled": false,
-  "settings.downlinkEnabled": false,
-  "settings.channelNum": 0,
-  "settings.id": 0,
-  "settings.moduleSettings.positionPrecision": 0,
-  "settings.moduleSettings.isMuted": false,
-};
 
 const FORM: { leaf: string; kind: "string" | "bool" | "uint" }[] = [
   { leaf: "settings.name", kind: "string" },
@@ -59,8 +46,8 @@ export function ChannelsEditor({ ctx, admin }: { ctx: FieldContext; admin: boole
     if (free === undefined) return;
     try {
       const { psk } = await api.randomPsk(256);
-      stage(ctx, `channels.${free}.role`, "SECONDARY");
-      stage(ctx, `channels.${free}.settings.psk`, psk);
+      const channel = { role: "SECONDARY", "settings.psk": psk };
+      for (const [path, value] of channelEdits(free, channel, get)) stage(ctx, path, value);
       setSelected(free);
     } catch {
       toast("Couldn't make a key for the new channel. Try again.", "error");

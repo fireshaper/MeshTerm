@@ -4,6 +4,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Conversation } from "../data/keys.js";
 import { loadOlder, useConversation, useConversationList, useNodes } from "../data/queries.js";
+import { useUiStore } from "../data/ui-store.js";
 import { continuesGroup, firstUnreadIndex, messagePath } from "../messages/thread.js";
 import { useMarkRead } from "../messages/unread.js";
 import { usePositions } from "../messages/useNodeMap.js";
@@ -23,6 +24,7 @@ interface MessageListProps {
 /**
  * A conversation's messages, oldest at the top, virtualized. Follows new messages
  * while the reader is at the bottom; reaching the top loads the next older page.
+ * One instance per conversation (`ConversationView` keys it).
  */
 export function MessageList({ connectionId, conversation }: MessageListProps) {
   const qc = useQueryClient();
@@ -84,10 +86,16 @@ export function MessageList({ connectionId, conversation }: MessageListProps) {
     if (el.scrollTop < EDGE && cursor && !loading.current) {
       loading.current = true;
       setLoadingOlder(true);
-      void loadOlder(qc, connectionId, conversation).finally(() => {
-        loading.current = false;
-        setLoadingOlder(false);
-      });
+      void loadOlder(qc, connectionId, conversation)
+        .catch(() => {
+          useUiStore
+            .getState()
+            .toast("Older messages couldn't be loaded. Scroll up to try again.", "error");
+        })
+        .finally(() => {
+          loading.current = false;
+          setLoadingOlder(false);
+        });
     }
   };
 
@@ -116,13 +124,6 @@ export function MessageList({ connectionId, conversation }: MessageListProps) {
     return () => {
       useNotifyCenter.getState().setViewing(null);
     };
-  }, [connectionId, conversation]);
-
-  // Reset per conversation.
-  useEffect(() => {
-    atBottom.current = true;
-    firstId.current = null;
-    lastCount.current = 0;
   }, [connectionId, conversation]);
 
   const state = isPending ? "loading" : messages.length === 0 ? "empty" : "ready";

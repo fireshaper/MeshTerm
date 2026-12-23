@@ -71,4 +71,13 @@ describe("seedConnectionFromEnv", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.host).toBe("10.0.0.9");
   });
+
+  it("keeps the address a node moved to, until the environment changes", () => {
+    start({ host: "192.168.1.50", port: 4403 });
+    const handle = openDataDirDatabase(dataDir);
+    handle.db.update(connections).set({ host: "192.168.1.77" }).run();
+    handle.close();
+    expect(start({ host: "192.168.1.50", port: 4403 }).rows[0]?.host).toBe("192.168.1.77");
+    expect(start({ host: "192.168.1.60", port: 4403 }).rows[0]?.host).toBe("192.168.1.60");
+  });
 });

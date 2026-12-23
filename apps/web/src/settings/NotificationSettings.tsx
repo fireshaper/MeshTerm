@@ -241,11 +241,12 @@ function AccountSection() {
   const { data: prefs, isPending, isError } = useNotificationPrefs();
   const [keywords, setKeywords] = useState<string | null>(null);
 
-  const save = (patch: NotificationPrefsPatch, done?: string) => {
+  const save = (patch: NotificationPrefsPatch, done?: string, onSaved?: () => void) => {
     api.updateNotificationPrefs(patch).then(
       (next) => {
         qc.setQueryData(queryKeys.notificationPrefs, next);
         if (done) toast(done, "success");
+        onSaved?.();
       },
       (err: unknown) => {
         toast(errorText(err), "error");
@@ -283,8 +284,11 @@ function AccountSection() {
                 .filter(Boolean),
             },
             "Mention keywords saved.",
+            // Kept when saving fails, and when more was typed meanwhile.
+            () => {
+              setKeywords((k) => (k === keywords ? null : k));
+            },
           );
-          setKeywords(null);
         }}
       >
         <label data-mt="settings-field" htmlFor="mention-keywords">

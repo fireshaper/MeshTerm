@@ -329,6 +329,43 @@ describe("POST /api/connections/:id/config/apply", () => {
     expect((await getConfig()).config.display).toMatchObject({ screenOnSecs: 120 });
   });
 
+  it("a channel renamed without a reboot is renamed everywhere", async () => {
+    const node = new FakeNode();
+    node.setAdminOptions({ rebootOnCommitMs: 0 });
+    await start({ node, grace: 500 });
+    const before = await getConfig();
+    const friends = before.channels.find((c) => c.index === 1) as Record<string, unknown>;
+    const res = await apply({
+      baseVersion: before.version,
+      changes: {
+        channels: [{ ...friends, settings: { ...(friends.settings as object), name: "Hikers" } }],
+      },
+    });
+    expect((await finished(res.json<ApplyStatusDTO>().applyId)).phase).toBe("verified");
+    const channels = (await app().inject({ url: "/api/connections/1/channels" })).json<
+      { index: number; name: string }[]
+    >();
+    expect(channels.find((c) => c.index === 1)?.name).toBe("Hikers");
+  });
+
+  it("refresh and maintenance say so when the node isn't connected", async () => {
+    const { node } = await start();
+    await node.stop();
+    await until(() => app().meshterm.connections.get(1)?.state !== "connected", 5_000);
+    const refresh = await app().inject({
+      method: "POST",
+      url: "/api/connections/1/config/refresh",
+    });
+    expect(refresh.statusCode).toBe(409);
+    const reboot = await app().inject({
+      method: "POST",
+      url: "/api/connections/1/maintenance",
+      payload: { action: "reboot" },
+    });
+    expect(reboot.statusCode).toBe(409);
+    expect(reboot.json<{ error: string }>().error).toBe("not_connected");
+  });
+
   it("a reboot the link doesn't notice (Wi-Fi): no answer, reconnect, verified", async () => {
     const node = new FakeNode();
     // The node saves and goes quiet after the commit; the TCP socket stays open.

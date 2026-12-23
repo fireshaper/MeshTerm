@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Username } from "./auth.js";
 
 const port = z.coerce.number().int().min(1).max(65535);
 const durationMs = z.coerce.number().int().positive();
@@ -49,7 +50,7 @@ export const EnvSchema = z
     /** `local`: accounts and sessions (default). `none`: no login, everyone is an admin. */
     MESHTERM_AUTH: z.enum(["local", "none"]).default("local"),
     /** Optional first admin, created at startup when no accounts exist. */
-    MESHTERM_ADMIN_USERNAME: z.string().trim().min(1).optional(),
+    MESHTERM_ADMIN_USERNAME: Username.optional(),
     MESHTERM_ADMIN_PASSWORD: z.string().min(8).max(256).optional(),
     /** Sessions end after this many days, or after a week without use. */
     MESHTERM_SESSION_DAYS: z.coerce.number().int().min(1).max(365).default(30),

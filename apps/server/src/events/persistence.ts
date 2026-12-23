@@ -183,7 +183,8 @@ export function mergeNode(
     hasPublicKey: false,
     isIgnored: false,
   };
-  const { lastHeard, snr, hopsAway, ...rest } = update;
+  // `rssi` isn't part of MeshNode: the caller stores it, under the same freshness rule.
+  const { lastHeard, snr, hopsAway, rssi: _rssi, ...rest } = update;
   // exactOptionalPropertyTypes: absent fields are missing keys, never `undefined`.
   const merged: MeshNode = { ...base, ...rest };
 

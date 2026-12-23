@@ -526,6 +526,7 @@ export function DeviceSettingsPage() {
       <ReviewDialog
         open={reviewing}
         onOpenChange={setReviewing}
+        sections={sections}
         edits={edits}
         summary={summary}
         get={get}

@@ -73,6 +73,12 @@ describe("mergeNode", () => {
     expect(merged).toMatchObject({ lastHeard: 10_000, snr: 5, hopsAway: 1 });
   });
 
+  it("a stale packet doesn't overwrite RSSI either", () => {
+    const heard = { ...stored, rssi: -60 };
+    const old = mergeNode(heard, { num: stored.num, lastHeard: 5_000, rssi: -120 }, 1);
+    expect(old).toMatchObject({ lastHeard: 10_000, rssi: -60 });
+  });
+
   it("takes fresher signal values", () => {
     const merged = mergeNode(
       stored,

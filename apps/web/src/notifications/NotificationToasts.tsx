@@ -9,6 +9,7 @@ import { useUiStore } from "../data/ui-store.js";
 import {
   dismissToast,
   markConversationRead,
+  markEventRead,
   openConversation,
   useNotifyCenter,
   type ConversationTarget,
@@ -103,6 +104,7 @@ function Toast({ toast, event }: { toast: ToastItem; event: NotificationEvent })
     dismissToast(toast.id);
     openConversation(event.target);
     if (event.target) void readConversation(event.target).catch(() => undefined);
+    else markEventRead(event.id);
   };
 
   const canReply =

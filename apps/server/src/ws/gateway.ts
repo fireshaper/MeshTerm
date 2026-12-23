@@ -2,6 +2,7 @@ import { ClientMessage, type Message, type ServerMessage } from "@meshterm/share
 import WebSocket from "ws";
 import type { NodeConnection } from "../connection/node-connection.js";
 import type { Db } from "../db/database.js";
+import { sessionAlive } from "../auth/store.js";
 import { getConnection, getMyNodeNum, getNode } from "../db/repositories.js";
 import { loadPrefs, notifyHint, type MessageContext } from "../messaging/notify.js";
 import { getState, publicState } from "../messaging/read-state.js";
@@ -20,6 +21,8 @@ export class WsGateway {
   private readonly clients = new Map<WebSocket, Set<number>>();
   /** Socket → the user it signed in as (0 with accounts off). */
   private readonly users = new Map<WebSocket, number>();
+  /** Socket → its session's token hash; sockets without one (accounts off) aren't listed. */
+  private readonly sessions = new Map<WebSocket, string>();
   private readonly unsubscribeHub: () => void;
 
   constructor(
@@ -38,20 +41,27 @@ export class WsGateway {
     return this.clients.size;
   }
 
-  attach(socket: WebSocket, userId = 0): void {
+  attach(socket: WebSocket, userId = 0, tokenHash = ""): void {
     this.clients.set(socket, new Set());
     this.users.set(socket, userId);
+    if (tokenHash) this.sessions.set(socket, tokenHash);
     socket.on("message", (data, isBinary) => {
       this.onClientMessage(socket, isBinary ? null : rawDataToString(data));
     });
     socket.on("close", () => {
-      this.clients.delete(socket);
-      this.users.delete(socket);
+      this.forget(socket);
     });
     socket.on("error", (err) => {
       this.logger.debug({ err }, "websocket error");
       this.drop(socket);
     });
+  }
+
+  /** Drops every socket whose session was ended or has expired. */
+  dropEndedSessions(): void {
+    for (const [socket, tokenHash] of this.sessions) {
+      if (!sessionAlive(this.db, tokenHash, this.now())) this.drop(socket);
+    }
   }
 
   /** Closes every socket and stops listening to the hub. */
@@ -161,8 +171,14 @@ export class WsGateway {
     }
   }
 
-  private drop(socket: WebSocket): void {
+  private forget(socket: WebSocket): void {
     this.clients.delete(socket);
+    this.users.delete(socket);
+    this.sessions.delete(socket);
+  }
+
+  private drop(socket: WebSocket): void {
+    this.forget(socket);
     socket.terminate();
   }
 }

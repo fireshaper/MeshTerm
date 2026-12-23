@@ -114,4 +114,23 @@ describe("NodeConnection config handshake", () => {
     });
     await until(() => node.clientCount === 0);
   });
+
+  it("overlapping reconnects end connected, on one link", async () => {
+    await setup();
+    conn.start();
+    await until(() => conn.state === "connected");
+    await Promise.all([conn.reconnect(), conn.reconnect()]);
+    await until(() => conn.state === "connected");
+    await until(() => node.clientCount === 1);
+  });
+
+  it("stop() during a reconnect stays stopped", async () => {
+    await setup();
+    conn.start();
+    await until(() => conn.state === "connected");
+    await Promise.all([conn.reconnect(), conn.stop()]);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(conn.state).toBe("disconnected");
+    await until(() => node.clientCount === 0);
+  });
 });

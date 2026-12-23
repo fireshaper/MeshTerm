@@ -552,6 +552,7 @@ export function applyAdminResponse(
   response: Admin.AdminMessage,
 ): void {
   const v = response.payloadVariant;
+  store.persist(connectionId, response);
   store.update(connectionId, (e) => {
     switch (v.case) {
       case "getConfigResponse":

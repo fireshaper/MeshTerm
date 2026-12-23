@@ -49,6 +49,30 @@ describe("loraSummary (CR-005 K1)", () => {
     });
   });
 
+  it("widens bandwidth codes, and presets on 2.4 GHz", () => {
+    const custom = { region: "US", usePreset: false, spreadFactor: 7, codingRate: 5 };
+    expect(loraSummary({ ...custom, bandwidth: 31 }).bwKhz).toBe(31.25);
+    expect(loraSummary({ ...custom, bandwidth: 250 }).bwKhz).toBe(250);
+    expect(loraSummary({ region: "LORA_24", modemPreset: "LONG_FAST" }).bwKhz).toBe(812.5);
+  });
+
+  it("an unnamed channel with custom settings hashes as Custom", () => {
+    const custom = {
+      region: "US",
+      usePreset: false,
+      bandwidth: 125,
+      spreadFactor: 9,
+      codingRate: 5,
+    };
+    expect(loraSummary(custom)).toEqual(loraSummary(custom, "Custom"));
+  });
+
+  it("says nothing about a preset it doesn't know", () => {
+    expect(
+      loraSummary({ region: "US", modemPreset: "TINY_FAST", spreadFactor: 12, bandwidth: 125 }),
+    ).toMatchObject({ preset: null, sf: null, bwKhz: null, frequencyMhz: null });
+  });
+
   it("custom modem settings and unknown regions", () => {
     expect(
       loraSummary({

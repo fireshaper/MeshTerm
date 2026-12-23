@@ -76,7 +76,9 @@ export function MapPicker({ open, onOpenChange, initial, onPick }: MapPickerProp
       window.__meshtermPickerMap = map;
     });
     map.on("click", (e) => {
-      const p = { lat: round(e.lngLat.lat), lon: round(e.lngLat.lng) };
+      // The world repeats sideways: a click on a copy is still within ±180°.
+      const at = e.lngLat.wrap();
+      const p = { lat: round(at.lat), lon: round(at.lng) };
       setPoint(p);
       show(map, p);
     });

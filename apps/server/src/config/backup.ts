@@ -130,6 +130,9 @@ export class BackupError extends Error {}
 
 const snakeToCamel = (s: string) => s.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase());
 
+const omit = (obj: ProtoJson, key: string): ProtoJson =>
+  Object.fromEntries(Object.entries(obj).filter(([k]) => k !== key));
+
 /** Drops unknown keys (recording them) and the `base64:` prefixes, so `fromJson` accepts it. */
 function clean(desc: MessageDesc, obj: unknown, at: string, unknown: string[]): JsonValue {
   if (typeof obj !== "object" || obj === null || Array.isArray(obj)) return obj as JsonValue;
@@ -175,10 +178,18 @@ function readSections(
       continue;
     }
     const cleaned = clean(desc, value ?? {}, `${kind}.${field.localName}`, unknown);
+    const given = new Set(Object.keys((cleaned ?? {}) as Record<string, unknown>));
     try {
       const message = fromJson(field.message, cleaned);
       out[field.localName] = (toJson(field.message, message, { alwaysEmitImplicit: true }) ??
         {}) as ProtoJson;
+      // Other fields a file leaves out are at their default, but a missing secret was left
+      // out on purpose (an export without secrets): restoring must not clear it.
+      const yamlKind = kind === "config" ? "config" : "module_config";
+      for (const secret of SECRET_FIELDS[`${yamlKind}.${field.name}`] ?? []) {
+        const key = snakeToCamel(secret);
+        if (!given.has(key)) out[field.localName] = omit(out[field.localName] ?? {}, key);
+      }
     } catch (err) {
       throw new BackupError(`${kind}.${name}: ${err instanceof Error ? err.message : String(err)}`);
     }

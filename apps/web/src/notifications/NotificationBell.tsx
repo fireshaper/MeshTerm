@@ -16,6 +16,7 @@ import { useUiStore } from "../data/ui-store.js";
 import {
   groupOf,
   markAllEventsRead,
+  markEventRead,
   openConversation,
   useNotifyCenter,
   type NotificationEvent,
@@ -142,6 +143,7 @@ export function NotificationBell() {
                   onSelect={() => {
                     openConversation(event.target);
                     if (event.target) void readConversation(event.target).catch(fail);
+                    else markEventRead(event.id);
                   }}
                 >
                   {isUnread && <span data-mt="notification-dot" aria-label="Unread" />}

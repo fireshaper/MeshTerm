@@ -1,4 +1,5 @@
 import {
+  type Admin,
   Channel as ChannelPb,
   Config,
   fromBinary,
@@ -31,6 +32,17 @@ export type DecodeResult =
   { events: RadioEvent[]; ignored: null } | { events: []; ignored: string };
 
 const MAX_CHANNEL_INDEX = 7;
+/**
+ * A time further ahead than this comes from a node with a wrong clock. Stored as is, it
+ * would stay "the latest" and hide every later report until that time comes.
+ */
+export const MAX_CLOCK_AHEAD_MS = 24 * 3600_000;
+
+/** Whole seconds → epoch ms; `fallback` when unset (0) or impossibly far ahead of `now`. */
+const epochMs = (seconds: number, now: number, fallback: number): number => {
+  const ms = seconds * 1000;
+  return ms > 0 && ms <= now + MAX_CLOCK_AHEAD_MS ? ms : fallback;
+};
 
 const decoded = (events: RadioEvent[]): DecodeResult => ({ events, ignored: null });
 const ignore = (why: string): DecodeResult => ({ events: [], ignored: why });
@@ -67,13 +79,7 @@ export function decodeFromRadio(message: FromRadio, ctx: DecodeContext): DecodeR
     case "config": {
       const c = v.value.payloadVariant;
       if (c.case !== "lora") return ignore(`config ${c.case ?? "empty"}`);
-      const modemPreset = c.value.usePreset
-        ? enumName(Config.Config_LoRaConfig_ModemPreset, c.value.modemPreset)
-        : null;
-      const hopLimit = c.value.hopLimit > 0 ? c.value.hopLimit : null;
-      return decoded([
-        { type: "radio.lora", payload: { connectionId: ctx.connectionId, modemPreset, hopLimit } },
-      ]);
+      return decoded([loraEvent(c.value, ctx.connectionId)]);
     }
     default:
       return ignore(`FromRadio ${v.case ?? "empty"}`);
@@ -149,7 +155,7 @@ function decodePacket(packet: Mesh.MeshPacket, ctx: DecodeContext): DecodeResult
       const base = {
         connectionId: ctx.connectionId,
         nodeNum: packet.from,
-        time: telemetry.time > 0 ? telemetry.time * 1000 : packetTime(packet, ctx.now),
+        time: epochMs(telemetry.time, ctx.now, packetTime(packet, ctx.now)),
       };
       const t = telemetry.variant;
       const report = (r: TelemetryReport): DecodeResult =>
@@ -183,6 +189,7 @@ function decodePacket(packet: Mesh.MeshPacket, ctx: DecodeContext): DecodeResult
         ctx.connectionId,
         packet.from,
         packetTime(packet, ctx.now),
+        ctx.now,
       );
       if (!position) return ignore("position without a fix");
       return decoded([{ type: "radio.position", payload: { position } }]);
@@ -256,6 +263,48 @@ export function nodeHeard(message: FromRadio, ctx: DecodeContext): RadioEvent | 
   return { type: "radio.node", payload: { connectionId: ctx.connectionId, update } };
 }
 
+/**
+ * What an admin get response says about our node, for changes that take effect without
+ * a reboot (and so without a new handshake): channels, LoRa settings and our names.
+ */
+export function decodeAdminResponse(
+  response: Admin.AdminMessage,
+  ctx: Pick<DecodeContext, "connectionId"> & { myNodeNum: number },
+): RadioEvent[] {
+  const { connectionId, myNodeNum } = ctx;
+  const v = response.payloadVariant;
+  switch (v.case) {
+    case "getChannelResponse":
+      return [{ type: "radio.channel", payload: { channel: toChannel(v.value, connectionId) } }];
+    case "getConfigResponse": {
+      const c = v.value.payloadVariant;
+      return c.case === "lora" ? [loraEvent(c.value, connectionId)] : [];
+    }
+    case "getOwnerResponse":
+      return [
+        {
+          type: "radio.node",
+          payload: { connectionId, update: { num: myNodeNum, ...userFields(v.value) } },
+        },
+      ];
+    default:
+      return [];
+  }
+}
+
+function loraEvent(lora: Config.Config_LoRaConfig, connectionId: number): RadioEvent {
+  return {
+    type: "radio.lora",
+    payload: {
+      connectionId,
+      modemPreset: lora.usePreset
+        ? enumName(Config.Config_LoRaConfig_ModemPreset, lora.modemPreset)
+        : null,
+      hopLimit: lora.hopLimit > 0 ? lora.hopLimit : null,
+    },
+  };
+}
+
 /** What `radio.packet` carries besides the port: when and how the packet was heard. */
 export function packetSignal(packet: Mesh.MeshPacket, now: number) {
   return {
@@ -275,12 +324,12 @@ function nodeInfoEvents(info: Mesh.NodeInfo, ctx: DecodeContext): RadioEvent[] {
   const events: RadioEvent[] = [
     {
       type: "radio.node",
-      payload: { connectionId: ctx.connectionId, update: nodeInfoUpdate(info) },
+      payload: { connectionId: ctx.connectionId, update: nodeInfoUpdate(info, ctx.now) },
     },
   ];
-  const heardAt = info.lastHeard > 0 ? info.lastHeard * 1000 : ctx.now;
+  const heardAt = epochMs(info.lastHeard, ctx.now, ctx.now);
   const position = info.position
-    ? toPosition(info.position, ctx.connectionId, info.num, heardAt)
+    ? toPosition(info.position, ctx.connectionId, info.num, heardAt, ctx.now)
     : null;
   if (position) events.push({ type: "radio.position", payload: { position } });
   if (info.deviceMetrics) {
@@ -300,16 +349,18 @@ function nodeInfoEvents(info: Mesh.NodeInfo, ctx: DecodeContext): RadioEvent[] {
   return events;
 }
 
-/** Null when the position has no fix (missing or 0,0 coordinates). */
+/** Null when the position has no fix (missing or 0,0 coordinates) or isn't on Earth. */
 function toPosition(
   p: Mesh.Position,
   connectionId: number,
   nodeNum: number,
   fallbackTime: number,
+  now: number,
 ): NodePosition | null {
   const { latitudeI, longitudeI } = p;
   if (latitudeI === undefined || longitudeI === undefined) return null;
   if (latitudeI === 0 && longitudeI === 0) return null;
+  if (Math.abs(latitudeI) > 90e7 || Math.abs(longitudeI) > 180e7) return null;
   return {
     connectionId,
     nodeNum,
@@ -319,7 +370,7 @@ function toPosition(
     altitude: p.altitude ?? null,
     // 0 means "not set" (full precision); 32 is full precision.
     precisionBits: p.precisionBits > 0 ? p.precisionBits : null,
-    time: p.time > 0 ? p.time * 1000 : fallbackTime,
+    time: epochMs(p.time, now, fallbackTime),
   };
 }
 
@@ -363,10 +414,10 @@ function environmentMetrics(m: Telemetry.EnvironmentMetrics): EnvironmentMetrics
   };
 }
 
-function nodeInfoUpdate(info: Mesh.NodeInfo): NodeUpdate {
+function nodeInfoUpdate(info: Mesh.NodeInfo, now: number): NodeUpdate {
   const update: NodeUpdate = {
     num: info.num,
-    lastHeard: info.lastHeard > 0 ? info.lastHeard * 1000 : null,
+    lastHeard: epochMs(info.lastHeard, now, 0) || null,
     isFavorite: info.isFavorite,
     isIgnored: info.isIgnored,
   };
@@ -399,9 +450,9 @@ function toChannel(channel: ChannelPb.Channel, connectionId: number): Channel {
   };
 }
 
-/** `rx_time` is whole seconds and 0 when unset. */
+/** `rx_time` is whole seconds and 0 when unset (or our node's clock is wrong). */
 function packetTime(packet: Mesh.MeshPacket, now: number): number {
-  return packet.rxTime ? packet.rxTime * 1000 : now;
+  return epochMs(packet.rxTime ?? 0, now, now);
 }
 
 /** Both are 0 on packets that never crossed the air (e.g. from the node itself). */

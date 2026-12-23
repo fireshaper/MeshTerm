@@ -81,6 +81,10 @@ export function maintenanceRoutes(deps: MaintenanceRouteDeps): FastifyPluginAsyn
         if (deps.applier.running(id)) {
           throw new HttpError(409, "apply_in_progress", "an apply is in progress");
         }
+        const state = app.meshterm.connections.get(id)?.state;
+        if (state !== "connected") {
+          throw new HttpError(409, "not_connected", `the node is ${state ?? "disabled"}`);
+        }
         const shortName = entry.owner?.shortName ?? "";
         if (TYPED.has(action) && (confirm ?? "").trim() !== shortName) {
           throw new HttpError(400, "confirm_required", "type the node's short name to confirm");
@@ -93,12 +97,15 @@ export function maintenanceRoutes(deps: MaintenanceRouteDeps): FastifyPluginAsyn
           data: entryJson(entry),
           now: clock.now(),
         });
+        let sending = false;
         try {
           await admin.refreshPasskey();
+          sending = true;
           await admin.set(VARIANTS[action]);
         } catch (err) {
           // The node may drop the link before its reply: it's doing what it was told.
-          if (!(err instanceof AdminError && err.code === "disconnected")) {
+          // Before the action was sent, a dropped link means nothing happened.
+          if (!(sending && err instanceof AdminError && err.code === "disconnected")) {
             auditRequest(db, clock, req, {
               action: `maintenance.${action}`,
               target: `connection ${id}`,

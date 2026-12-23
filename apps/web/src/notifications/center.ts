@@ -212,7 +212,7 @@ export const targetOf = (m: Message): ConversationTarget =>
 
 export const groupOf = (t: ConversationTarget) => `${t.connectionId}:${t.kind}:${t.key}`;
 
-const sameTarget = (a: ConversationTarget | null, b: ConversationTarget) =>
+export const sameTarget = (a: ConversationTarget | null, b: ConversationTarget) =>
   a !== null && a.connectionId === b.connectionId && a.kind === b.kind && a.key === b.key;
 
 const VARIANTS: Record<NonNullable<NotifyHint["reason"]>, ToastVariant> = {
@@ -367,6 +367,11 @@ export function markConversationRead(target: ConversationTarget): void {
   const group = groupOf(target);
   useNotifyCenter.setState((s) => ({ toasts: s.toasts.filter((t) => t.group !== group) }));
   for (const listener of readListeners) listener(target);
+}
+
+/** One event read: a summary has no conversation whose reading would do it. */
+export function markEventRead(id: string): void {
+  setEvents((events) => events.map((e) => (e.unread && e.id === id ? { ...e, unread: false } : e)));
 }
 
 /** "Mark all read": every event read; returns the conversations to mark read on the server. */

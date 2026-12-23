@@ -164,4 +164,28 @@ describe("channels editor", () => {
     expect(screen.queryByRole("button", { name: /Share link/ })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Name")).toBeDisabled();
   });
+
+  it("a new channel takes nothing over from the one removed from its slot", async () => {
+    const user = userEvent.setup();
+    const cfg = config();
+    cfg.channels[1] = {
+      index: 1,
+      role: "DISABLED",
+      settings: {
+        name: "Friends",
+        psk: KEY,
+        uplinkEnabled: true,
+        moduleSettings: { positionPrecision: 32 },
+      },
+    };
+    await renderApp("/settings/device?section=channels", seed(cfg));
+    await user.click(await screen.findByRole("button", { name: "Add channel" }));
+    expect(await screen.findByRole("group", { name: "Channel 1" })).toBeInTheDocument();
+    expect(useEditsStore.getState().edits).toMatchObject({
+      "channels.1.role": { value: "SECONDARY" },
+      "channels.1.settings.name": { value: "" },
+      "channels.1.settings.uplinkEnabled": { value: false },
+      "channels.1.settings.moduleSettings.positionPrecision": { value: 0 },
+    });
+  });
 });

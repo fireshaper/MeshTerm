@@ -10,6 +10,7 @@ import {
   getMessage,
   getMyNodeNum,
   insertMessage,
+  listPendingOutbound,
   updateMessageStatus,
 } from "../db/repositories.js";
 import type { Hub } from "../events/events.js";
@@ -122,17 +123,33 @@ export class MessageSender {
     }
     this.setStatus(message, "sent");
 
-    const cancel = clock.setTimer(this.deps.ackTimeoutMs, () => {
+    this.failUnlessAcked(message.id, this.deps.ackTimeoutMs);
+    return getMessage(db, message.id) ?? { ...message, status: "sent" };
+  }
+
+  /**
+   * After a restart: messages the previous run left waiting get the rest of their ACK
+   * timeout (none left: they fail now), instead of showing "Sent" forever.
+   */
+  resume(): void {
+    const now = this.deps.clock.now();
+    for (const m of listPendingOutbound(this.deps.db)) {
+      const waited = Math.max(0, now - m.rxTime);
+      this.failUnlessAcked(m.id, Math.max(0, this.deps.ackTimeoutMs - waited));
+    }
+  }
+
+  private failUnlessAcked(messageId: string, afterMs: number): void {
+    const cancel = this.deps.clock.setTimer(afterMs, () => {
       this.timers.delete(cancel);
-      const current = getMessage(db, message.id);
+      const current = getMessage(this.deps.db, messageId);
       // Relayed but unconfirmed DMs stay `sent`: they did go out over the mesh.
       if (current?.status && PENDING.has(current.status) && !current.relayed) {
-        this.logger.info({ messageId: message.id }, "no routing reply; message failed");
+        this.logger.info({ messageId }, "no routing reply; message failed");
         this.setStatus(current, "failed");
       }
     });
     this.timers.add(cancel);
-    return getMessage(db, message.id) ?? { ...message, status: "sent" };
   }
 
   /** Cancels pending ACK timeouts. */

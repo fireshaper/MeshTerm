@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
 import {
   nodeIdFromNum,
   type Channel,
@@ -236,6 +236,21 @@ export function findOutboundByPacketId(
       )
       .get() ?? null
   );
+}
+
+/** Our messages still waiting for a routing reply, e.g. after a restart. */
+export function listPendingOutbound(db: Db): Message[] {
+  return db
+    .select()
+    .from(messages)
+    .where(
+      and(
+        eq(messages.direction, "out"),
+        inArray(messages.status, ["queued", "sent"]),
+        eq(messages.relayed, false),
+      ),
+    )
+    .all();
 }
 
 export function getMessage(db: Db, id: string): Message | null {

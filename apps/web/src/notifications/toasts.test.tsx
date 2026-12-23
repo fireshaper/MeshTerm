@@ -62,6 +62,7 @@ beforeEach(() => {
       if (url === "/api/me/notification-prefs" && method === "PATCH") {
         return json({ ...(JSON.parse(init?.body as string) as object), quietHours: null });
       }
+      if (url.endsWith("/conversations")) return json({ channels: [], dms: [] });
       return json([]);
     }),
   );
@@ -255,5 +256,22 @@ describe("mentions", () => {
     expect(mark.tagName).toBe("MARK");
     expect(mark).toHaveAttribute("data-mt", "mention");
     expect(screen.getByLabelText("1 mentioning you")).toHaveTextContent("@");
+  });
+
+  it("opening the reconnect summary marks it read", async () => {
+    const user = userEvent.setup();
+    const { queryClient } = await renderApp("/nodes", seed());
+    act(() => {
+      applyServerMessage(queryClient, {
+        type: "notifications.backlog",
+        connectionId: 1,
+        count: 3,
+        dmCount: 1,
+        conversations: [],
+      });
+    });
+    expect(useNotifyCenter.getState().events[0]?.unread).toBe(true);
+    await user.click(screen.getByText("Open Messages to catch up."));
+    expect(useNotifyCenter.getState().events[0]?.unread).toBe(false);
   });
 });

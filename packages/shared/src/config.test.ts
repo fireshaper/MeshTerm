@@ -27,6 +27,14 @@ describe("parseConfig", () => {
     ).toEqual({ username: "root", password: "long-enough" });
   });
 
+  it("rejects an admin username nobody could sign in with", () => {
+    const admin = {
+      MESHTERM_ADMIN_USERNAME: "no spaces please",
+      MESHTERM_ADMIN_PASSWORD: "long-enough",
+    };
+    expect(issuesFor({ ...HOST, ...admin })).toEqual(["MESHTERM_ADMIN_USERNAME"]);
+  });
+
   it("rejects a tile URL without {z}/{x}/{y}", () => {
     expect(issuesFor({ ...HOST, MESHTERM_TILE_URL: "https://tiles.example/x.png" })).toEqual([
       "MESHTERM_TILE_URL",

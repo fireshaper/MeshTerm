@@ -283,6 +283,42 @@ describe("WebSocket", () => {
   });
 });
 
+describe("access can't be sidestepped", () => {
+  it("percent-encoded paths need the same session, CSRF token and role", async () => {
+    await setup();
+    const admin = await firstAdmin();
+    for (const url of [
+      "/%61pi/connections",
+      "/api/%63onnections",
+      "/%61%70%69/connections/1/config",
+    ]) {
+      expect((await app().inject({ url })).statusCode, url).toBe(401);
+      expect((await as(admin, "GET", url)).statusCode, url).toBe(200);
+    }
+    const body = { username: "vic", password: "just-looking", role: "viewer" };
+    expect((await as(admin, "POST", "/%61pi/users", body, false)).statusCode).toBe(403);
+    expect((await as(admin, "POST", "/%61pi/users", body)).statusCode).toBeLessThan(300);
+    const viewer = await login("vic", "just-looking");
+    expect((await as(viewer, "GET", "/%61pi/users")).statusCode).toBe(403);
+    expect((await as(viewer, "GET", "/%61pi/connections/1/config/export")).statusCode).toBe(403);
+  });
+
+  it("open sockets end with their session, and only those", async () => {
+    await setup();
+    const admin = await firstAdmin();
+    const other = await login("alice", "correct horse");
+    await app().listen({ host: "127.0.0.1", port: 0 });
+    const ended = await WsTestClient.open(app(), admin.cookie);
+    const kept = await WsTestClient.open(app(), other.cookie);
+    const closed = new Promise((resolve) => ended.socket.once("close", resolve));
+    await as(admin, "POST", "/api/auth/logout");
+    await closed;
+    kept.send({ type: "subscribe", connectionId: 1 });
+    await kept.next("snapshot");
+    kept.close();
+  });
+});
+
 describe("MESHTERM_AUTH=none", () => {
   it("everyone is an admin and no CSRF token is needed", async () => {
     t = await startTestApp();

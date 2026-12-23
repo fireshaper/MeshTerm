@@ -15,8 +15,12 @@ export function ConversationView({
   if (connectionId === null) {
     return <p data-mt="conversation-waiting">Connecting…</p>;
   }
+  const channel = "channel" in conversation;
+  // Keyed, so nothing carries over to the next conversation: a draft must never go to
+  // someone else, and the list starts at the bottom again.
+  const key = `${connectionId}:${channel ? `ch${conversation.channel}` : conversation.peer}`;
   return (
-    <div data-mt="conversation" data-mt-variant={"channel" in conversation ? "channel" : "dm"}>
+    <div key={key} data-mt="conversation" data-mt-variant={channel ? "channel" : "dm"}>
       <MessageList connectionId={connectionId} conversation={conversation} />
       <Composer connectionId={connectionId} conversation={conversation} destination={destination} />
     </div>

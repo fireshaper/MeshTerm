@@ -380,8 +380,10 @@ function DuplicateTheme({ theme, existing }: { theme: ThemeDTO; existing: readon
   const taken = existing.includes(newId);
 
   function reset() {
-    let id = `${theme.id}-copy`.slice(0, 40);
-    for (let n = 2; existing.includes(id); n++) id = `${theme.id}-copy-${n}`.slice(0, 40);
+    // Shorten the name, not the suffix: it is what makes the id a new one.
+    const withSuffix = (suffix: string) => theme.id.slice(0, 40 - suffix.length) + suffix;
+    let id = withSuffix("-copy");
+    for (let n = 2; existing.includes(id); n++) id = withSuffix(`-copy-${n}`);
     setNewId(id);
     setName(`${theme.manifest?.name ?? theme.id} copy`.slice(0, 40));
     setError(null);

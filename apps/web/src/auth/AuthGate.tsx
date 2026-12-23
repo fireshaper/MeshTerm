@@ -4,6 +4,7 @@ import { RadioTower } from "lucide-react";
 import { useEffect, useState, type ReactNode, type SyntheticEvent } from "react";
 import { ApiError, api, setUnauthorizedHandler } from "../data/api.js";
 import { queryKeys } from "../data/keys.js";
+import { endSession } from "../data/session-end.js";
 import { setMe, useMeQuery } from "./me.js";
 
 const ICON = { "aria-hidden": true, focusable: false } as const;
@@ -151,6 +152,16 @@ export function AuthGate({ me, children }: { me?: MeDTO; children: ReactNode }) 
       setUnauthorizedHandler(null);
     };
   }, [qc]);
+
+  // Signed out or expired: what was loaded for that user isn't the next one's to see
+  // (an admin's cache holds channel keys and passwords). Themes are everyone's.
+  const signedOut = data?.user === null;
+  useEffect(() => {
+    if (!signedOut) return;
+    const keep: unknown[] = [queryKeys.me[0], queryKeys.themes[0]];
+    qc.removeQueries({ predicate: (q) => !keep.includes(q.queryKey[0]) });
+    endSession();
+  }, [qc, signedOut]);
 
   if (!seeded || isPending) return <div data-mt="auth-loading" aria-busy="true" />;
   if (isError) {

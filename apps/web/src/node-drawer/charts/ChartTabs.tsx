@@ -21,7 +21,7 @@ import { ChartGroup } from "./ChartGroup.js";
 import { readChartTokens, type ChartTokens } from "./chart-tokens.js";
 import { RangePicker } from "./RangePicker.js";
 import { hasData, PRESET_LABELS, rangeBounds, rangeKey, type NodeRange } from "./series-data.js";
-import { ChartSyncContext, type ChartSpec, type ChartSync } from "./UPlotChart.js";
+import { ChartSyncContext, createChartSync, type ChartSpec, type ChartSync } from "./UPlotChart.js";
 
 const CSV_MAX_MS = 31 * 24 * 3600_000;
 
@@ -46,7 +46,7 @@ function useSync(key: string, range: NodeRange, now: number): ChartSync {
   // A new group per range (charts rebuild for new data anyway); stable across ticks.
   const rk = rangeKey(range);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `rk` identifies the range
-  return useMemo(() => ({ key: `${key}-${rk}`, charts: new Set(), from, to }), [key, rk]);
+  return useMemo(() => createChartSync(`${key}-${rk}`, from, to), [key, rk]);
 }
 
 function useSeries(connectionId: number, num: number, kind: TelemetryKind, range: NodeRange) {

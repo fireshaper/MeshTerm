@@ -697,6 +697,39 @@ export function precisionRadius(bits: number): string {
   return metres >= 1000 ? `~${(metres / 1000).toFixed(1)} km` : `~${Math.round(metres)} m`;
 }
 
+/** Every field of a channel the editor knows, with its protobuf default. */
+export const CHANNEL_LEAVES: Record<string, unknown> = {
+  role: "DISABLED",
+  "settings.name": "",
+  "settings.psk": "",
+  "settings.uplinkEnabled": false,
+  "settings.downlinkEnabled": false,
+  "settings.channelNum": 0,
+  "settings.id": 0,
+  "settings.moduleSettings.positionPrecision": 0,
+  "settings.moduleSettings.isMuted": false,
+};
+
+/**
+ * The edits that make slot `index` hold exactly `channel` (leaf → value): fields it doesn't
+ * give go back to their defaults, so nothing of the slot's previous channel (its shared
+ * position, its MQTT uplink) carries over. Only what differs; unset equals the default.
+ * `keep`: it is the same channel, so fields not given stay as they are.
+ */
+export function channelEdits(
+  index: number,
+  channel: Record<string, unknown>,
+  get: Getter,
+  keep = false,
+): [string, unknown][] {
+  return Object.entries(CHANNEL_LEAVES).flatMap(([leaf, fallback]): [string, unknown][] => {
+    const path = `channels.${index}.${leaf}`;
+    const current = get(path) ?? fallback;
+    const value = channel[leaf] ?? (keep ? current : fallback);
+    return current === value ? [] : [[path, value]];
+  });
+}
+
 /** Channel fields, by `channels.*.<path>` (the editor's own form, CR-002 §5.4). */
 const CHANNEL_FIELDS: Record<string, FieldMeta> = {
   "channels.*.role": {

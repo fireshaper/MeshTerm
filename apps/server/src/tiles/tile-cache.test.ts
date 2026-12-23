@@ -1,8 +1,8 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FakeTileServer, tilePng } from "@meshterm/fake-node";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startTestApp } from "../test-app.js";
 import { cacheTtl, TileCache, TileError } from "./tile-cache.js";
 
@@ -54,6 +54,14 @@ describe("TileCache", () => {
     now += 61_000;
     expect((await tiles.get(10, 2, 2)).source).toBe("miss");
     expect(upstream.hits).toEqual(["10/1/1", "10/1/1", "10/2/2", "10/2/2"]);
+  });
+
+  it("refetches a tile whose file is gone", async () => {
+    const tiles = cache();
+    await tiles.get(6, 1, 1);
+    unlinkSync(tileFile(6, 1, 1));
+    expect((await tiles.get(6, 1, 1)).source).toBe("miss");
+    expect((await tiles.get(6, 1, 1)).source).toBe("hit");
   });
 
   it("doesn't cache no-store responses", async () => {
@@ -146,6 +154,10 @@ describe("upstream politeness", () => {
     const all = Promise.all([0, 1, 2, 3, 4].map((x) => tiles.get(5, x, 0)));
     for (let done = 0; done < 5; done++) {
       await new Promise((resolve) => setTimeout(resolve, 10));
+      // On a busy machine the next request can take longer to start.
+      await vi.waitFor(() => {
+        expect(release.length).toBeGreaterThan(0);
+      });
       expect(active).toBeLessThanOrEqual(2);
       release.shift()?.();
     }

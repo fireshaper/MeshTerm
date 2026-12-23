@@ -795,6 +795,17 @@ State: `typecheck`, `lint`, `format`, `docs:tokens --check`, `test`, `test:e2e` 
 - Credits: OpenStreetMap, plus SRTM and OpenTopoMap (CC-BY-SA) on the topographic map, on both maps.
 - Tests: the topo route and its separate cache, preference default and storage, credits, tile source zoom, the Appearance switch, e2e (default, switch, camera kept, Overview follows); baselines re-recorded.
 
+### Bug review (done 2026-12-23)
+
+A read through the whole project; every bug below was traced in the code and fixed, most with a regression test.
+
+- **Security:** a percent-encoded path (`/%61pi/…`) skipped the session, CSRF and role checks with `MESHTERM_AUTH=local`; the guard now also checks the matched route. Sockets close when their session ends. Signing out (or an expired session) clears what the browser had cached and staged. An initial admin name nobody could sign in with is refused at startup.
+- **Connection:** overlapping reconnect/stop no longer crash the server or reconnect after a stop. A node's new static IP survives a restart. Messages left "sent" by a restart time out. Refresh and maintenance answer 409 when the node is offline.
+- **Data:** times over 24 h ahead and coordinates off the globe are ignored; stale packets don't overwrite RSSI; deleted DMs don't come back on reconnect; changes without a reboot (channel names) reach the database.
+- **Device settings:** restoring turns channels back on and off; importing a backup without secrets doesn't clear them; the review lists module changes; a new or imported channel doesn't inherit the slot's old position sharing or MQTT uplink; fixed-position coordinates aren't sent while it is off; list fields can be typed into; a typed confirmation counts for one review; a missed apply result no longer locks the page.
+- **Browser:** a draft stays out of the next conversation; live charts keep the newest report in view; "Show on map" works on the map page; bell summaries and reactions can be read; the first handshake after opening the page is picked up; smaller fixes (theme copy ids, node ids, mention keywords, map picker, LoRa bandwidths).
+- **Known, not changed:** newer LoRa presets and regions aren't in `shared/lora.ts` (shown without parameters or frequency); the Windows baselines of the Retro device screens at 390 px (settings, channels) differ in scroll position, also before this change.
+
 ## Open items
 
 - The user will confirm their node's firmware version and whether LAN smoke tests are possible.

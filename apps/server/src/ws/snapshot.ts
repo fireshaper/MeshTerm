@@ -1,5 +1,6 @@
 import { SNAPSHOT_MESSAGES, type ConnectionState, type ServerMessageOf } from "@meshterm/shared";
 import type { Db } from "../db/database.js";
+import { allStates, stateFrom } from "../messaging/read-state.js";
 import {
   getMyNodeNum,
   listChannelMessages,
@@ -19,6 +20,7 @@ export function buildSnapshot(
 ): ServerMessageOf<"snapshot"> {
   const channels = listChannels(db, connectionId);
   const page = { limit: SNAPSHOT_MESSAGES };
+  const states = allStates(db, connectionId);
   return {
     type: "snapshot",
     connectionId,
@@ -33,9 +35,11 @@ export function buildSnapshot(
         channelIndex: c.index,
         messages: listChannelMessages(db, connectionId, c.index, page).reverse(),
       })),
-    dmMessages: listDmPeers(db, connectionId).map((peer) => ({
-      peer,
-      messages: listDmMessages(db, connectionId, peer, page).reverse(),
-    })),
+    dmMessages: listDmPeers(db, connectionId).flatMap((peer) => {
+      // A deleted conversation stays deleted: only what came after.
+      const { deletedBefore } = stateFrom(states, "dm", peer);
+      const messages = listDmMessages(db, connectionId, peer, page, deletedBefore).reverse();
+      return messages.length > 0 ? [{ peer, messages }] : [];
+    }),
   };
 }

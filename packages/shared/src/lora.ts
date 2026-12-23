@@ -86,6 +86,18 @@ export interface LoraSummary {
   frequencyMhz: number | null;
 }
 
+/** `Config.LoRaConfig.bandwidth` holds whole kHz; the firmware widens these codes (bwCodeToKHz). */
+const BANDWIDTH_KHZ: Readonly<Record<number, number>> = {
+  31: 31.25,
+  62: 62.5,
+  200: 203.125,
+  400: 406.25,
+  800: 812.5,
+  1600: 1625,
+};
+/** On 2.4 GHz every preset uses a bandwidth this many times wider (250 → 812.5 kHz). */
+const WIDE_LORA_FACTOR = 3.25;
+
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
 /**
@@ -98,13 +110,19 @@ export function loraSummary(lora: LoraSettings | null, primaryChannelName = ""):
   const usePreset = lora?.usePreset !== false;
   const presetId = typeof lora?.modemPreset === "string" ? lora.modemPreset : "LONG_FAST";
   const preset = usePreset ? (LORA_PRESETS[presetId] ?? null) : null;
-  const custom = {
-    sf: num(lora?.spreadFactor),
-    bwKhz: num(lora?.bandwidth),
-    cr: num(lora?.codingRate),
-  };
+  const bandwidth = num(lora?.bandwidth);
+  // A preset this version doesn't know: the custom fields aren't in use, so say nothing.
+  const custom = usePreset
+    ? { sf: null, bwKhz: null, cr: null }
+    : {
+        sf: num(lora.spreadFactor),
+        bwKhz: bandwidth === null ? null : (BANDWIDTH_KHZ[bandwidth] ?? bandwidth),
+        cr: num(lora.codingRate),
+      };
   const sf = preset ? preset.sf : custom.sf;
-  const bwKhz = preset ? preset.bwKhz : custom.bwKhz;
+  const bwKhz = preset
+    ? preset.bwKhz * (region === "LORA_24" ? WIDE_LORA_FACTOR : 1)
+    : custom.bwKhz;
   const cr = preset ? preset.cr : custom.cr;
   const base: LoraSummary = {
     region,
@@ -128,7 +146,8 @@ export function loraSummary(lora: LoraSettings | null, primaryChannelName = ""):
     Math.round((band.end - band.start + band.spacing) / (band.spacing + bw)),
   );
   const chosen = num(lora?.channelNum) ?? 0;
-  const name = primaryChannelName || preset?.name || "";
+  // An unnamed channel goes by the preset's name, or "Custom" without one.
+  const name = primaryChannelName || (preset?.name ?? "Custom");
   const index = chosen > 0 ? (chosen - 1) % channels : channelNameHash(name) % channels;
   const frequency = band.start + bw / 2 + index * (bw + band.spacing);
   return { ...base, slot: index + 1, frequencyMhz: round(frequency + offset) };

@@ -239,6 +239,7 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<App>
       message: status >= 500 ? "internal error" : err.message,
     });
   });
+  const gateway = new WsGateway(hub, handle.db, connections, app.log, () => clock.now());
   await app.register(
     authPlugin({
       db: handle.db,
@@ -246,6 +247,9 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<App>
       mode: config.auth,
       sessionDays: config.sessionDays,
       initialAdmin: config.initialAdmin,
+      onSessionsEnded: () => {
+        gateway.dropEndedSessions();
+      },
     }),
   );
   await app.register(staticRoutes({ webDir }));
@@ -345,10 +349,10 @@ export async function buildApp(config: Config, deps: AppDeps = {}): Promise<App>
       ...(deps.configRateLimit ? { rateLimit: deps.configRateLimit } : {}),
     }),
   );
-  const gateway = new WsGateway(hub, handle.db, connections, app.log, () => clock.now());
   await app.register(wsRoutes(gateway));
 
   app.addHook("onReady", async () => {
+    sender.resume();
     for (const conn of connections.values()) conn.start();
     await themeWatcher.start();
   });

@@ -1,5 +1,6 @@
 import type { ConfigChanges, DeviceConfigDTO, FixedPosition, ProtoJson } from "@meshterm/shared";
 import { create } from "zustand";
+import { onSessionEnd } from "../../data/session-end.js";
 import { metaFor, sectionOf, validateField, type Getter } from "./registry.js";
 
 /** A staged change: the value to send and the node's value when it was staged. */
@@ -25,6 +26,11 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const without = (edits: Record<string, Edit>, path: string) =>
   Object.fromEntries(Object.entries(edits).filter(([p]) => p !== path));
 
+const FIXED = "config.position.fixedPosition";
+/** With the fixed position off its coordinates are hidden: don't leave them staged. */
+const dropCoordinates = (edits: Record<string, Edit>) =>
+  Object.fromEntries(Object.entries(edits).filter(([p]) => !p.startsWith("fixedPosition.")));
+
 export const useEditsStore = create<EditsState>()((set) => ({
   connectionId: null,
   edits: {},
@@ -38,16 +44,21 @@ export const useEditsStore = create<EditsState>()((set) => ({
       const prior = edits[path];
       const origin = prior ? prior.base : base;
       // Back to the node's value: no longer an edit.
+      const next = same(value, origin)
+        ? without(edits, path)
+        : { ...edits, [path]: { value, base: origin } };
       return {
         connectionId,
-        edits: same(value, origin)
-          ? without(edits, path)
-          : { ...edits, [path]: { value, base: origin } },
+        edits: path === FIXED && value === false ? dropCoordinates(next) : next,
       };
     });
   },
   reset: (path) => {
-    set((s) => ({ edits: without(s.edits, path) }));
+    set((s) => {
+      const next = without(s.edits, path);
+      const off = path === FIXED && s.edits[path]?.base === false;
+      return { edits: off ? dropCoordinates(next) : next };
+    });
   },
   rebase: (path, base) => {
     set((s) => {
@@ -60,6 +71,11 @@ export const useEditsStore = create<EditsState>()((set) => ({
     set({ edits: {}, applyId: null });
   },
 }));
+
+// Staged edits can hold keys and passwords: the next user must not see them.
+onSessionEnd(() => {
+  useEditsStore.getState().clear();
+});
 
 /** The node's config plus its current position (what a fixed position starts from). */
 export type ConfigView = DeviceConfigDTO & { fixedPosition?: FixedPosition | null };
@@ -165,7 +181,7 @@ export function buildChanges(edits: Record<string, Edit>, cfg?: ConfigView): Con
   const fixed = get("config.position.fixedPosition");
   if ("config.position.fixedPosition" in edits && fixed === false) {
     out.fixedPosition = null;
-  } else if (position || ("config.position.fixedPosition" in edits && fixed === true)) {
+  } else if (fixed === true && (position || "config.position.fixedPosition" in edits)) {
     const lat = get("fixedPosition.lat");
     const lon = get("fixedPosition.lon");
     const alt = get("fixedPosition.alt");

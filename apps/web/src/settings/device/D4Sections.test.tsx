@@ -1,5 +1,5 @@
 import type { ConfigSchemaDTO, DeviceConfigDTO, FieldSchema } from "@meshterm/shared";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { queryKeys } from "../../data/keys.js";
@@ -222,6 +222,37 @@ describe("backup & restore", () => {
     expect(Object.keys(useEditsStore.getState().edits).sort()).toEqual([
       "moduleConfig.mqtt.enabled",
       "owner.longName",
+    ]);
+  });
+
+  it("the review lists module changes, and each review is confirmed on its own", async () => {
+    const user = userEvent.setup();
+    await renderApp("/settings/device?section=module-mqtt", seed);
+    await screen.findByRole("heading", { name: "Device" });
+    act(() => {
+      const { set } = useEditsStore.getState();
+      set(1, "moduleConfig.mqtt.address", "mqtt.example", "");
+      set(1, "config.network.wifiSsid", "cafe", "home");
+    });
+    await user.click(await screen.findByRole("button", { name: "Review and apply" }));
+    let dialog = await screen.findByRole("dialog", { name: "Review changes" });
+    expect(within(dialog).getByText("mqtt.example")).toBeInTheDocument();
+    await user.type(within(dialog).getByRole("textbox"), "MTB");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Review and apply" }));
+    dialog = await screen.findByRole("dialog", { name: "Review changes" });
+    expect(within(dialog).getByRole("textbox")).toHaveValue("");
+  });
+
+  it("a second admin key can be typed on its own line", async () => {
+    const user = userEvent.setup();
+    await renderApp("/settings/device?section=security", seed);
+    const keys = await screen.findByLabelText(/Admin keys?/i);
+    await user.type(keys, "a2V5{Enter}b2");
+    expect(keys).toHaveValue("a2V5\nb2");
+    expect(useEditsStore.getState().edits["config.security.adminKey"]?.value).toEqual([
+      "a2V5",
+      "b2",
     ]);
   });
 });

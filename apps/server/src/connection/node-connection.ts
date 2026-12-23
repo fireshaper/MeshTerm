@@ -120,6 +120,8 @@ export class NodeConnection extends EventEmitter<NodeConnectionEvents> {
   private current: NodeModel = emptyModel();
   private failures = 0;
   private enteredStateAt: number;
+  /** Bumped by reconnect() and stop(), so only the latest one acts after its await. */
+  private generation = 0;
 
   constructor(options: NodeConnectionOptions) {
     super();
@@ -190,11 +192,14 @@ export class NodeConnection extends EventEmitter<NodeConnectionEvents> {
     this.cancelRetry?.();
     this.cancelRetry = null;
     this.failures = 0;
+    const generation = ++this.generation;
     const closing = this.teardownLink();
     const active =
       this.state === "connecting" || this.state === "configuring" || this.state === "connected";
     if (active) this.machine.transition("reconnecting", "reconnect requested");
     await closing;
+    // Another reconnect() or a stop() came in while the old link was closing.
+    if (generation !== this.generation) return;
     void this.attempt("reconnect requested");
   }
 
@@ -202,6 +207,7 @@ export class NodeConnection extends EventEmitter<NodeConnectionEvents> {
   async stop(): Promise<void> {
     this.cancelRetry?.();
     this.cancelRetry = null;
+    this.generation++;
     const closing = this.teardownLink();
     if (this.state !== "disconnected") this.machine.transition("disconnected", "stopped");
     await closing;

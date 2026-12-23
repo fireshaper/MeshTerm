@@ -50,6 +50,56 @@ function parseList(s: string): number[] {
     .map(Number);
 }
 
+const parseLines = (s: string): string[] =>
+  s
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l !== "");
+
+/**
+ * A list as text. The text is kept as typed: rebuilding it from the parsed list would
+ * swallow the comma or line break that starts the next entry.
+ */
+function ListInput<T>(props: {
+  common: InputCommon;
+  value: T[];
+  parse: (text: string) => T[];
+  separator: string;
+  lines?: boolean;
+  onChange: (value: T[]) => void;
+}) {
+  const { common, value, parse, onChange } = props;
+  const [text, setText] = useState("");
+  // A value from elsewhere (reset, a new config) replaces the text.
+  const shown =
+    JSON.stringify(parse(text)) === JSON.stringify(value) ? text : value.join(props.separator);
+  const change = (next: string) => {
+    setText(next);
+    onChange(parse(next));
+  };
+  return props.lines ? (
+    <textarea
+      {...common}
+      rows={3}
+      spellCheck={false}
+      value={shown}
+      onChange={(e) => {
+        change(e.target.value);
+      }}
+    />
+  ) : (
+    <input
+      type="text"
+      inputMode="numeric"
+      {...common}
+      value={shown}
+      onChange={(e) => {
+        change(e.target.value);
+      }}
+    />
+  );
+}
+
 /** One config field: input by protobuf kind, plus tags, help, warning, "was:" and reset. */
 export function ConfigField(props: ConfigFieldProps) {
   const { path, field, value, changed, was, conflict, get, disabled, onChange } = props;
@@ -85,19 +135,13 @@ export function ConfigField(props: ConfigFieldProps) {
     input = <Ipv4Input common={common} value={value} onChange={onChange} />;
   } else if (meta.control === "lines") {
     input = (
-      <textarea
-        {...common}
-        rows={3}
-        spellCheck={false}
-        value={Array.isArray(value) ? value.filter((v) => v !== "").join("\n") : ""}
-        onChange={(e) => {
-          onChange(
-            e.target.value
-              .split("\n")
-              .map((l) => l.trim())
-              .filter((l) => l !== ""),
-          );
-        }}
+      <ListInput
+        common={common}
+        value={Array.isArray(value) ? value.filter((v) => v !== "") : []}
+        parse={parseLines}
+        separator={"\n"}
+        lines
+        onChange={onChange}
       />
     );
   } else if (meta.control === "slider" && typeof value === "number") {
@@ -148,14 +192,12 @@ export function ConfigField(props: ConfigFieldProps) {
     );
   } else if (field.list && isEditable(field)) {
     input = (
-      <input
-        type="text"
-        inputMode="numeric"
-        {...common}
-        value={Array.isArray(value) ? value.join(", ") : ""}
-        onChange={(e) => {
-          onChange(parseList(e.target.value));
-        }}
+      <ListInput
+        common={common}
+        value={Array.isArray(value) ? value : []}
+        parse={parseList}
+        separator=", "
+        onChange={onChange}
       />
     );
   } else if (field.kind === "int" || field.kind === "uint" || field.kind === "float") {

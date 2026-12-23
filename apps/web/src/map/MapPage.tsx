@@ -123,6 +123,13 @@ export function MapPage() {
   const [supported] = useState(webglAvailable);
   const [map, setMap] = useState<MapLibreMap | null>(null);
   const [selected, setSelected] = useState<number | null>(deepNode);
+  // "Show on map" from a drawer opened on this page: the same page, a new node.
+  const [focused, setFocused] = useState(deepNode);
+  if (deepNode !== focused) {
+    setFocused(deepNode);
+    if (deepNode !== null) setSelected(deepNode);
+  }
+  const centeredRef = useRef(deepNode);
   const [showUnplaced, setShowUnplaced] = useState(false);
   const [layers, setLayers] = useState<LayerPrefs>(readLayerPrefs);
   const layersRef = useRef(layers);
@@ -254,6 +261,19 @@ export function MapPage() {
     const bounds = boundsOf(data.features);
     if (bounds) {
       map.fitBounds(bounds, { padding: FIT_PADDING, maxZoom: FIT_MAX_ZOOM, duration: 0 });
+    }
+  }, [map, data, deepNode]);
+
+  // A node focused later: go there, keeping a closer zoom.
+  useEffect(() => {
+    if (!map || !data || !placedRef.current || centeredRef.current === deepNode) return;
+    centeredRef.current = deepNode;
+    const target = deepNode === null ? null : data.features.find((f) => f.id === deepNode);
+    if (target) {
+      map.easeTo({
+        center: target.geometry.coordinates,
+        zoom: Math.max(map.getZoom(), NODE_ZOOM),
+      });
     }
   }, [map, data, deepNode]);
 

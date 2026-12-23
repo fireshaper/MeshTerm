@@ -46,7 +46,29 @@ export interface ChartSync {
   charts: Set<uPlot>;
   from: number;
   to: number;
+  /** Moves the range on when live data reaches past its end. */
+  advance: (from: number, to: number) => void;
 }
+
+export function createChartSync(key: string, from: number, to: number): ChartSync {
+  const sync: ChartSync = {
+    key,
+    charts: new Set(),
+    from,
+    to,
+    advance: (nextFrom, nextTo) => {
+      if (nextTo <= sync.to) return;
+      sync.from = nextFrom;
+      sync.to = nextTo;
+    },
+  };
+  return sync;
+}
+
+/** Showing less than the selected range (to the second). */
+export const isZoomed = (sync: ChartSync, min: number, max: number) =>
+  min > sync.from + 1000 || max < sync.to - 1000;
+
 export const ChartSyncContext = createContext<ChartSync | null>(null);
 
 let syncing = false;
@@ -264,7 +286,7 @@ function buildOptions(
           const x = u.scales.x;
           if (key !== "x" || !x || x.min == null || x.max == null) return;
           // A hook for themes and tests: zoomed in, or showing the selected range.
-          const zoomed = sync && (x.min > sync.from + 1000 || x.max < sync.to - 1000);
+          const zoomed = sync && isZoomed(sync, x.min, x.max);
           u.root
             .closest('[data-mt="chart-canvas"]')
             ?.setAttribute("data-mt-state", zoomed ? "zoomed" : "range");
@@ -375,8 +397,14 @@ export function UPlotChart({
       overlays.current.powered = o.powered;
       overlays.current.reboot = o.reboot;
       const view = u.scales.x;
+      const { min, max } = view ?? {};
       u.setData(data, false);
-      if (view?.min != null && view.max != null) u.setScale("x", { min: view.min, max: view.max });
+      if (min == null || max == null) return;
+      const whole = sync !== null && !isZoomed(sync, min, max);
+      // A preset ends at the newest report: the range moves on with it, and so does
+      // the view unless the reader zoomed in.
+      sync?.advance(latest.current.from, latest.current.to);
+      u.setScale("x", whole ? { min: sync.from, max: sync.to } : { min, max });
     };
     const wait = 1000 - (Date.now() - lastDraw.current);
     if (wait <= 0) apply();
@@ -385,7 +413,7 @@ export function UPlotChart({
       if (pending.current) clearTimeout(pending.current);
       pending.current = null;
     };
-  }, [dto, spec]);
+  }, [dto, spec, sync]);
 
   return (
     <div data-mt="chart-canvas" role="img" aria-label={label}>

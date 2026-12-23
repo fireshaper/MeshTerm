@@ -112,4 +112,23 @@ describe("restoreEdits", () => {
       ["fixedPosition.lon", 2],
     ]);
   });
+
+  it("turns a removed channel back on, and off one the snapshot had off", () => {
+    const now = cfg();
+    now.channels.push(
+      { index: 1, role: "DISABLED", settings: { name: "", psk: "" } },
+      { index: 2, role: "SECONDARY", settings: { name: "New", psk: "AQ==" } },
+    );
+    const list = [
+      { index: 1, role: "SECONDARY", settings: { name: "Friends", psk: "AQ==" } },
+      { index: 2, role: "DISABLED", settings: { name: "New", psk: "AQ==" } },
+    ];
+    const none = { owner: null, config: {}, moduleConfig: {}, fixedPosition: null };
+    expect(restoreEdits(source({ ...none, channels: { list } }), getterFor(now, {}))).toEqual([
+      ["channels.1.role", "SECONDARY"],
+      ["channels.1.settings.name", "Friends"],
+      ["channels.1.settings.psk", "AQ=="],
+      ["channels.2.role", "DISABLED"],
+    ]);
+  });
 });

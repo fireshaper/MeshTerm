@@ -1,8 +1,18 @@
 import { createHash } from "node:crypto";
-import { Channel, Config, Mesh, ModuleConfig, toJson, type JsonValue } from "@meshterm/protocol";
+import {
+  type Admin,
+  Channel,
+  Config,
+  Mesh,
+  ModuleConfig,
+  toJson,
+  type JsonValue,
+} from "@meshterm/protocol";
 import { SECRET_MASK, type DeviceConfigDTO, type ProtoJson } from "@meshterm/shared";
 import type { NodeConnection } from "../connection/node-connection.js";
+import { decodeAdminResponse } from "../events/decoder.js";
 import type { Hub } from "../events/events.js";
+import { publish } from "../events/pipeline.js";
 
 /** Everything the editor works on for one node, as protobuf messages (secrets included). */
 export interface ConfigEntry {
@@ -140,6 +150,19 @@ export class ConfigStore {
     };
     change(next);
     this.set(connectionId, next);
+  }
+
+  /**
+   * Passes an admin get response on to the database (channel names, our owner names, the
+   * preset), as the handshake would. Call it before `update`, whose `config.updated`
+   * makes browsers re-read them.
+   */
+  persist(connectionId: number, response: Admin.AdminMessage): void {
+    const myNodeNum = this.entries.get(connectionId)?.myNodeNum;
+    if (myNodeNum === undefined) return;
+    for (const event of decodeAdminResponse(response, { connectionId, myNodeNum })) {
+      publish(this.hub, event);
+    }
   }
 
   dto(connectionId: number, options: { masked: boolean }): DeviceConfigDTO | null {

@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, type RefObject } from "react";
 import { api } from "../data/api.js";
 import { applyReadToConversations, type UnreadTotals } from "../data/conversations-cache.js";
+import { markConversationRead, sameTarget, useNotifyCenter } from "../notifications/center.js";
 import { titleCount } from "../notifications/rules.js";
 import { queryKeys, type Conversation } from "../data/keys.js";
 import { useConversationList } from "../data/queries.js";
@@ -60,13 +61,21 @@ export function useMarkRead(
       const unread = row ? row.unread > 0 && upTo > row.state.lastReadRxTime : false;
       const inView =
         atBottom.current && document.visibilityState === "visible" && document.hasFocus();
-      if (!unread || !inView || upTo <= sent) {
+      const send = unread && upTo > sent;
+      // Reactions never count as unread messages, but the bell lists them.
+      const target = { connectionId, kind, key };
+      const inBell = useNotifyCenter
+        .getState()
+        .events.some((e) => e.unread && sameTarget(e.target, target));
+      if (!inView || !(send || inBell)) {
         since = null;
         return;
       }
       since ??= Date.now();
       if (Date.now() - since < READ_AFTER_MS) return;
       since = null;
+      if (inBell) markConversationRead(target);
+      if (!send) return;
       latest.current.sent = upTo;
       void api.markRead(connectionId, kind, key, upTo).then(
         (state) => {

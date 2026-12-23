@@ -277,3 +277,14 @@ test("fills the screen without horizontal scroll", async ({ page }) => {
   const box = await page.locator("[data-mt=map-view]").boundingBox();
   expect(box?.height ?? 0).toBeGreaterThan(300);
 });
+
+test("Show on map from a drawer opened on the map goes to that node", async ({ page }) => {
+  await openMap(page, "/map?focus=!0badcafe");
+  await expect(sheet(page, RIDGE)).toBeVisible();
+  const before = await camera(page);
+  await page.goto(`${BASE}/map?focus=!0badcafe&node=!1a2b3c4d`);
+  const drawer = page.getByRole("dialog", { name: "Trail Walker" });
+  await drawer.getByRole("link", { name: "Show on map" }).first().click();
+  await expect(sheet(page, TRAIL)).toBeVisible();
+  await expect.poll(() => camera(page)).not.toEqual(before);
+});

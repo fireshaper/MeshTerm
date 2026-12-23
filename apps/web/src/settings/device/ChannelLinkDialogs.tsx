@@ -6,6 +6,7 @@ import { ApiError, api } from "../../data/api.js";
 import { useUiStore } from "../../data/ui-store.js";
 import { stage, type FieldContext } from "./field-props.js";
 import { formatChange, labelFor } from "./format.js";
+import { CHANNEL_LEAVES, channelEdits } from "./registry.js";
 
 const ICON = { "aria-hidden": true, focusable: false } as const;
 
@@ -186,18 +187,6 @@ export function ChannelExportDialog(props: ExportProps) {
   );
 }
 
-/** The leaves of a link's channel that are staged into a slot. */
-const LEAVES = [
-  "name",
-  "psk",
-  "uplinkEnabled",
-  "downlinkEnabled",
-  "channelNum",
-  "id",
-  "moduleSettings.positionPrecision",
-  "moduleSettings.isMuted",
-];
-
 const leaf = (obj: ProtoJson, path: string): unknown =>
   path
     .split(".")
@@ -205,6 +194,15 @@ const leaf = (obj: ProtoJson, path: string): unknown =>
       (cur, k) => (typeof cur === "object" && cur !== null ? (cur as ProtoJson)[k] : undefined),
       obj,
     );
+
+/** A whole channel (proto JSON settings) as `channelEdits` takes it. */
+export const channelLeaves = (role: unknown, settings: ProtoJson): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.keys(CHANNEL_LEAVES).map((l) => [
+      l,
+      l === "role" ? role : leaf(settings, l.slice("settings.".length)),
+    ]),
+  );
 
 export type ImportMode = "add" | "replace";
 
@@ -221,12 +219,13 @@ export function importEdits(
 ): [string, unknown][] {
   const out: [string, unknown][] = [];
   const role = (i: number) => get(`channels.${i}.role`) ?? "DISABLED";
+  const identity = (i: number) =>
+    `${str(get(`channels.${i}.settings.name`))}|${str(get(`channels.${i}.settings.psk`))}`;
+  const linkIdentity = (s: ProtoJson) => `${str(s.name)}|${str(s.psk)}`;
   const put = (slot: number, settings: ProtoJson, r: string) => {
-    out.push([`channels.${slot}.role`, r]);
-    for (const l of LEAVES) {
-      const v = leaf(settings, l);
-      if (v !== undefined) out.push([`channels.${slot}.settings.${l}`, v]);
-    }
+    // The channel already there keeps what the link doesn't say (e.g. its position sharing).
+    const same = role(slot) !== "DISABLED" && identity(slot) === linkIdentity(settings);
+    out.push(...channelEdits(slot, channelLeaves(r, settings), get, same));
   };
   if (mode === "replace") {
     for (let i = 0; i < 8; i++) {
@@ -236,15 +235,10 @@ export function importEdits(
     }
   } else {
     const have = new Set(
-      [0, 1, 2, 3, 4, 5, 6, 7]
-        .filter((i) => role(i) !== "DISABLED")
-        .map(
-          (i) =>
-            `${String(get(`channels.${i}.settings.name`))}|${String(get(`channels.${i}.settings.psk`))}`,
-        ),
+      [0, 1, 2, 3, 4, 5, 6, 7].filter((i) => role(i) !== "DISABLED").map(identity),
     );
     const free = [1, 2, 3, 4, 5, 6, 7].filter((i) => role(i) === "DISABLED");
-    const adding = parsed.settings.filter((s) => !have.has(`${str(s.name)}|${str(s.psk)}`));
+    const adding = parsed.settings.filter((s) => !have.has(linkIdentity(s)));
     if (adding.length > free.length) {
       throw new Error(
         `The link has ${adding.length} new channels but only ${free.length} slots are free. Use Replace, or remove channels first.`,

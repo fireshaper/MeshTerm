@@ -11,10 +11,10 @@ import { useState, type ChangeEvent } from "react";
 import { formatAbsolute } from "../../dashboard/format.js";
 import { ApiError, api } from "../../data/api.js";
 import { useUiStore } from "../../data/ui-store.js";
-import { importEdits } from "./ChannelLinkDialogs.js";
+import { channelLeaves, importEdits } from "./ChannelLinkDialogs.js";
 import { stage, type FieldContext } from "./field-props.js";
 import { formatChange, labelFor } from "./format.js";
-import { allSections, metaFor, sectionOf } from "./registry.js";
+import { allSections, channelEdits, metaFor, sectionOf } from "./registry.js";
 
 const ICON = { "aria-hidden": true, focusable: false } as const;
 
@@ -59,8 +59,8 @@ export function restoreEdits(source: RestoreSource, get: (path: string) => unkno
   } else if (source.channels) {
     for (const channel of source.channels.list) {
       const index = typeof channel.index === "number" ? channel.index : 0;
-      all.push([`channels.${index}.role`, channel.role]);
-      leaves(channel.settings ?? {}, `channels.${index}.settings`, all);
+      const settings = isObject(channel.settings) ? channel.settings : {};
+      all.push(...channelEdits(index, channelLeaves(channel.role, settings), get));
     }
   }
   if (source.fixedPosition) {
@@ -72,8 +72,10 @@ export function restoreEdits(source: RestoreSource, get: (path: string) => unkno
   }
   return all.filter(([path, value]) => {
     const meta = metaFor(path);
-    // Identity and keys aren't restored: they belong to this node.
-    if (meta.readOnly || meta.hidden) return false;
+    // Identity and keys aren't restored: they belong to this node. A channel's role is
+    // read-only in its form, but it is what turns the channel on or off.
+    const isRole = /^channels\.\d\.role$/.test(path);
+    if ((meta.readOnly && !isRole) || meta.hidden) return false;
     return JSON.stringify(get(path)) !== JSON.stringify(value);
   });
 }

@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { messages, nodes } from "../db/schema.js";
 import { startTestApp, type TestApp } from "../test-app.js";
+import { buildSnapshot } from "../ws/snapshot.js";
 
 const ME = 0xa1b2c3d4;
 const RIDGE = 0x0badcafe;
@@ -144,6 +145,8 @@ describe("read state (CR-003 N0)", () => {
     expect(dto.dms).toEqual([]);
     const thread = await get<{ messages: unknown[] }>(`messages?peer=${RIDGE}`);
     expect(thread.messages).toEqual([]);
+    // Nor does a (re)connecting browser get it back.
+    expect(buildSnapshot(t.app.meshterm.db, 1, "connected").dmMessages).toEqual([]);
     expect(events.map((e) => e.type)).toEqual(["conversation.updated", "conversation.updated"]);
 
     await new Promise((r) => setTimeout(r, 1_100)); // rx_time has 1 s resolution

@@ -1,4 +1,5 @@
 import {
+  nodeIdFromNum,
   TRAFFIC_WINDOWS,
   type NodeCard,
   type TrafficDTO,
@@ -187,7 +188,7 @@ function BusiestNodes({ data, cards }: { data: TrafficDTO; cards: readonly NodeC
                   openNodeDetails(num);
                 }}
               >
-                {card ? card.longName || card.shortName || card.userId : `!${num.toString(16)}`}
+                {card ? card.longName || card.shortName || card.userId : nodeIdFromNum(num)}
               </button>
               <span
                 data-mt="usage-bar"

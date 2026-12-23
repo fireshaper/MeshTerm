@@ -12,7 +12,7 @@ const KAYAK = 0x33445566;
 const BIKE = 0x55667788;
 
 let t: TestApp;
-const T = 1_800_000_000_000;
+const T = 1_700_000_000_000;
 
 beforeEach(async () => {
   t = await startTestApp({ node: new FakeNode({ scenario: "dashboard", now: () => T }) });

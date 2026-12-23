@@ -81,10 +81,17 @@ const sameToken = (a: string, b: string) => {
 };
 
 /** Paths that need a session: the API (except what's marked public) and the WebSocket. */
-const guarded = (url: string) => {
+const guardedPath = (url: string) => {
   const path = url.split("?")[0] ?? url;
   return path === "/ws" || path === "/api" || path.startsWith("/api/");
 };
+
+/**
+ * Goes by the route that matched, not only the URL as sent: the router decodes
+ * percent-escapes, so `/%61pi/users` reaches `/api/users` too.
+ */
+const guarded = (req: FastifyRequest) =>
+  guardedPath(req.routeOptions.url ?? "") || guardedPath(req.url);
 
 export interface AuthOptions {
   db: Db;
@@ -92,6 +99,8 @@ export interface AuthOptions {
   mode: AuthMode;
   sessionDays: number;
   initialAdmin: { username: string; password: string } | null;
+  /** Sessions were ended (sign-out, role or password change, deleted user): drop their sockets. */
+  onSessionsEnded?: () => void;
 }
 
 /**
@@ -103,6 +112,7 @@ export interface AuthOptions {
 export function authPlugin(options: AuthOptions) {
   const { db, clock, mode } = options;
   const lifetimeMs = options.sessionDays * 24 * 3600_000;
+  const sessionsEnded = () => options.onSessionsEnded?.();
 
   // fastify-plugin: the hooks and the `auth` decoration must apply to every route.
   const plugin: FastifyPluginAsyncZod = async (app) => {
@@ -151,7 +161,7 @@ export function authPlugin(options: AuthOptions) {
 
     // Enforce: session, CSRF, role.
     app.addHook("preHandler", async (req: FastifyRequest, reply: FastifyReply) => {
-      if (!guarded(req.url) || req.routeOptions.config.public) return;
+      if (!guarded(req) || req.routeOptions.config.public) return;
       if (!req.auth) {
         return reply.code(401).send({ error: "unauthorized", message: "sign in first" });
       }
@@ -249,6 +259,7 @@ export function authPlugin(options: AuthOptions) {
     app.post("/api/auth/logout", { config: { public: true } }, (req, reply) => {
       if (req.auth?.tokenHash) {
         deleteSession(db, req.auth.tokenHash);
+        sessionsEnded();
         record(req, { action: "logout", target: req.auth.username });
       }
       void reply.clearCookie(SESSION_COOKIE, { path: "/" });
@@ -266,6 +277,7 @@ export function authPlugin(options: AuthOptions) {
       updateUser(db, user.id, { passwordHash: await hashPassword(req.body.next) });
       // Other sessions of this account end; this one stays.
       deleteUserSessions(db, user.id, auth.tokenHash);
+      sessionsEnded();
       record(req, { action: "password.change", target: user.username });
       return { ok: true };
     });
@@ -311,6 +323,7 @@ export function authPlugin(options: AuthOptions) {
         });
         // A new role or password applies at once: sign them out everywhere.
         deleteUserSessions(db, user.id, user.id === req.auth?.id ? req.auth.tokenHash : undefined);
+        sessionsEnded();
         record(req, {
           action: "user.update",
           target: user.username,
@@ -333,6 +346,7 @@ export function authPlugin(options: AuthOptions) {
           throw new HttpError(409, "last_admin", "the last admin can't be deleted");
         }
         deleteUser(db, user.id);
+        sessionsEnded();
         record(req, { action: "user.delete", target: user.username });
         return { ok: true };
       },

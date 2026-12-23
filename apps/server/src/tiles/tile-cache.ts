@@ -90,8 +90,8 @@ export class TileCache {
     const entry = this.entries.get(key);
     const file = this.fileFor(key);
     if (entry && entry.expiresAt > this.now()) {
-      entry.lastUsed = this.now();
-      return { body: await readFile(file), contentType: "image/png", source: "hit" };
+      const cached = await this.read(key, entry);
+      if (cached) return { body: cached, contentType: "image/png", source: "hit" };
     }
 
     let response: Response;
@@ -103,11 +103,11 @@ export class TileCache {
         signal: AbortSignal.timeout(this.options.timeoutMs ?? 10_000),
       });
       if (!response.ok) {
-        return await this.staleOr(entry, file, `tile upstream answered ${response.status}`);
+        return await this.staleOr(key, `tile upstream answered ${response.status}`);
       }
       body = Buffer.from(await response.arrayBuffer());
     } catch (err) {
-      return await this.staleOr(entry, file, `tile upstream unreachable: ${String(err)}`);
+      return await this.staleOr(key, `tile upstream unreachable: ${String(err)}`);
     } finally {
       this.release();
     }
@@ -118,7 +118,8 @@ export class TileCache {
       response.headers.get("expires"),
       this.now(),
     );
-    if (ttl > 0) await this.store(key, file, body, this.now() + ttl);
+    // A full or read-only disk must not cost the browser a tile we already have.
+    if (ttl > 0) await this.store(key, file, body, this.now() + ttl).catch(() => undefined);
     return { body, contentType, source: "miss" };
   }
 
@@ -141,11 +142,25 @@ export class TileCache {
     this.queue.shift()?.();
   }
 
-  private async staleOr(entry: Entry | undefined, file: string, message: string): Promise<Tile> {
-    if (entry) {
+  /** A cached file, or null when it's gone (e.g. someone emptied the folder): then forget it. */
+  private async read(key: string, entry: Entry): Promise<Buffer | null> {
+    try {
+      const body = await readFile(this.fileFor(key));
       entry.lastUsed = this.now();
-      return { body: await readFile(file), contentType: "image/png", source: "stale" };
+      return body;
+    } catch {
+      if (this.entries.get(key) === entry) {
+        this.entries.delete(key);
+        this.totalBytes -= entry.size;
+      }
+      return null;
     }
+  }
+
+  private async staleOr(key: string, message: string): Promise<Tile> {
+    const entry = this.entries.get(key);
+    const body = entry ? await this.read(key, entry) : null;
+    if (body) return { body, contentType: "image/png", source: "stale" };
     throw new TileError(502, message);
   }
 

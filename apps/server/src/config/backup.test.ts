@@ -112,6 +112,16 @@ describe("exportYaml", () => {
   });
 });
 
+describe("a backup without secrets", () => {
+  it("leaves them out when read back, so restoring doesn't clear them", () => {
+    const back = importYaml(exportYaml(entry(), { secrets: false, location: null }));
+    expect(back.config.network).toMatchObject({ wifiEnabled: true, wifiSsid: "home" });
+    expect(back.config.network).not.toHaveProperty("wifiPsk");
+    expect(back.config.security).not.toHaveProperty("privateKey");
+    expect(back.moduleConfig.mqtt).not.toHaveProperty("password");
+  });
+});
+
 describe("importYaml", () => {
   it("reads a CLI export: camelCase, base64: bytes, location; lists unknown keys", () => {
     const back = importYaml(

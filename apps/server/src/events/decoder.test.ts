@@ -1,3 +1,4 @@
+import { create, Mesh } from "@meshterm/protocol";
 import { beforeAll, describe, expect, it } from "vitest";
 import { decodeFromRadio, nodeHeard, type DecodeContext } from "./decoder.js";
 import type { RadioEvent } from "./events.js";
@@ -219,5 +220,35 @@ describe("nodeHeard", () => {
 
   it("ignores non-packets", () => {
     expect(nodeHeard(frames.handshake[0] ?? frames.unhandled, ctx)).toBeNull();
+  });
+});
+
+describe("impossible values", () => {
+  const nodeInfo = (value: object) =>
+    create(Mesh.FromRadioSchema, {
+      payloadVariant: {
+        case: "nodeInfo",
+        value: create(Mesh.NodeInfoSchema, { num: 5, ...value }),
+      },
+    });
+  const at = (latitudeI: number, longitudeI: number, time: number) =>
+    nodeInfo({ position: create(Mesh.PositionSchema, { latitudeI, longitudeI, time }) });
+  const FAR = NOW / 1000 + 365 * 24 * 3600;
+  const position = (m: Parameters<typeof decodeFromRadio>[0]) =>
+    decode(m).events.find((e) => e.type === "radio.position");
+
+  it("a clock far ahead doesn't set last heard or a position's time", () => {
+    expect(decode(nodeInfo({ lastHeard: FAR })).events[0]).toMatchObject({
+      payload: { update: { num: 5, lastHeard: null } },
+    });
+    expect(position(at(476_000_000, -1_220_000_000, FAR))).toMatchObject({
+      payload: { position: { time: NOW } },
+    });
+  });
+
+  it("coordinates off the globe are no position", () => {
+    expect(position(at(476_000_000, -1_220_000_000, 0))).toBeDefined();
+    expect(position(at(950_000_000, 0, 0))).toBeUndefined();
+    expect(position(at(1, 1_900_000_000, 0))).toBeUndefined();
   });
 });

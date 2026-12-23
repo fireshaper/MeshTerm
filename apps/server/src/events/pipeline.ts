@@ -64,7 +64,8 @@ export function wireConnection(
   };
 }
 
-function publish<K extends keyof RadioEvents>(
+/** Publishes one decoded event (its type and payload belong together). */
+export function publish<K extends keyof RadioEvents>(
   hub: Hub,
   event: { type: K; payload: HubEvents[K] },
 ): void {
