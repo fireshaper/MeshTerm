@@ -804,7 +804,11 @@ A read through the whole project; every bug below was traced in the code and fix
 - **Data:** times over 24 h ahead and coordinates off the globe are ignored; stale packets don't overwrite RSSI; deleted DMs don't come back on reconnect; changes without a reboot (channel names) reach the database.
 - **Device settings:** restoring turns channels back on and off; importing a backup without secrets doesn't clear them; the review lists module changes; a new or imported channel doesn't inherit the slot's old position sharing or MQTT uplink; fixed-position coordinates aren't sent while it is off; list fields can be typed into; a typed confirmation counts for one review; a missed apply result no longer locks the page.
 - **Browser:** a draft stays out of the next conversation; live charts keep the newest report in view; "Show on map" works on the map page; bell summaries and reactions can be read; the first handshake after opening the page is picked up; smaller fixes (theme copy ids, node ids, mention keywords, map picker, LoRa bandwidths).
-- **Known, not changed:** newer LoRa presets and regions aren't in `shared/lora.ts` (shown without parameters or frequency); the Windows baselines of the Retro device screens at 390 px (settings, channels) differ in scroll position, also before this change.
+- **Known, not changed:** newer LoRa presets and regions aren't in `shared/lora.ts` (shown without parameters or frequency).
+
+### Nightly visual failures (done 2026-12-23)
+
+- The Retro device screens at 390 px (settings, channels) failed on any date or hour with two digits: "Config read" then wraps, and the test scrolled to another place before masking it. The visual tests now replace that text before they interact with the page. The baselines were right and didn't change.
 
 ## Open items
 

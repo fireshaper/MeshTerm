@@ -176,10 +176,25 @@ async function ready(page: Page, path: string): Promise<void> {
 async function freeze(page: Page): Promise<void> {
   const now = await page.evaluate(() => Date.now());
   await page.clock.pauseAt(now + 1_000);
+  await placeholders(page);
+}
+
+async function placeholders(page: Page): Promise<void> {
   if (README_SHOTS) return;
   await page.evaluate((selectors) => {
     for (const el of document.querySelectorAll(selectors.join(","))) el.textContent = "········";
   }, VOLATILE);
+}
+
+/**
+ * A device settings section. The time-dependent text goes before the test clicks or
+ * scrolls: "Config read" wraps on phones when the day or hour has two digits, and the
+ * page would then scroll to another place than in the baseline.
+ */
+async function readyDevice(page: Page, section: string): Promise<void> {
+  await ready(page, `/settings/device?section=${section}`);
+  await expect(page.locator("[data-mt=device-header-read]")).toBeVisible();
+  await placeholders(page);
 }
 
 test("channel view", async ({ page }) => {
@@ -355,7 +370,7 @@ test("map", async ({ page }) => {
 });
 
 test("device settings", async ({ page }) => {
-  await ready(page, "/settings/device?section=lora");
+  await readyDevice(page, "lora");
   // A staged edit (never applied): the changed field, "was:", the tile badge and the apply bar.
   const hops = page.getByLabel("Hop limit", { exact: true });
   await expect(hops).toBeEditable();
@@ -369,7 +384,7 @@ test("device settings", async ({ page }) => {
 });
 
 test("device lora", async ({ page }) => {
-  await ready(page, "/settings/device?section=lora");
+  await readyDevice(page, "lora");
   // The top of the page: my node, the section tiles, the frequency and a staged preset.
   await page.locator("[data-mt=preset-card]").filter({ hasText: "Medium Fast" }).click();
   await expect(page.getByRole("region", { name: "Unsaved changes" })).toBeVisible();
@@ -381,7 +396,7 @@ test("device lora", async ({ page }) => {
 });
 
 test("device channels", async ({ page }) => {
-  await ready(page, "/settings/device?section=channels");
+  await readyDevice(page, "channels");
   await page.locator("[data-mt=channel-slot]").nth(1).click();
   await expect(page.getByLabel("Name", { exact: true })).toBeEditable();
   await freeze(page);
@@ -389,7 +404,7 @@ test("device channels", async ({ page }) => {
 });
 
 test("device network", async ({ page }) => {
-  await ready(page, "/settings/device?section=network");
+  await readyDevice(page, "network");
   // A staged static address: the IP fields and a lockout-class warning.
   await page.getByLabel("Address", { exact: true }).selectOption("STATIC");
   await page.getByLabel("IP address", { exact: true }).fill("192.168.1.20");
@@ -403,7 +418,7 @@ test("device network", async ({ page }) => {
 });
 
 test("device maintenance", async ({ page }) => {
-  await ready(page, "/settings/device?section=maintenance");
+  await readyDevice(page, "maintenance");
   await expect(page.getByRole("button", { name: "Reboot…" })).toBeEnabled();
   await freeze(page);
   await shot(page, "device-maintenance.png", { mask: MASKS(page) });
